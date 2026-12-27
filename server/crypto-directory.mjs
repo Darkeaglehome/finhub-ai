@@ -1,10 +1,6 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readJsonFile, writeJsonFile } from './storage.mjs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const CACHE_DIR = path.join(__dirname, 'cache');
-const CACHE_FILE = path.join(CACHE_DIR, 'crypto-directory.json');
+const CACHE_FILE = 'finhub-cache/crypto-directory.json';
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 saat
 const PAGES = 1; // CoinGecko piyasa değeri sırasına göre ilk 250 coin
 
@@ -35,25 +31,15 @@ const FALLBACK_COINS = [
 let memCache = null;
 let inflight = null;
 
-function readDiskCache() {
-  try {
-    if (!fs.existsSync(CACHE_FILE)) return null;
-    const parsed = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf-8'));
-    if (!Array.isArray(parsed?.items) || parsed.items.length === 0) return null;
-    if (Date.now() - (parsed.ts || 0) > CACHE_TTL_MS) return null;
-    return parsed.items;
-  } catch {
-    return null;
-  }
+async function readDiskCache() {
+  const parsed = await readJsonFile(CACHE_FILE);
+  if (!Array.isArray(parsed?.items) || parsed.items.length === 0) return null;
+  if (Date.now() - (parsed.ts || 0) > CACHE_TTL_MS) return null;
+  return parsed.items;
 }
 
-function saveDiskCache(items) {
-  try {
-    if (!fs.existsSync(CACHE_DIR)) fs.mkdirSync(CACHE_DIR, { recursive: true });
-    fs.writeFileSync(CACHE_FILE, JSON.stringify({ ts: Date.now(), items }), 'utf-8');
-  } catch {
-    // ignore write errors
-  }
+async function saveDiskCache(items) {
+  await writeJsonFile(CACHE_FILE, { ts: Date.now(), items });
 }
 
 async function fetchCoinGeckoCoins() {
@@ -97,16 +83,16 @@ async function fetchCoinGeckoCoins() {
 
 export async function getCryptoDirectory() {
   if (memCache && Date.now() - memCache.ts < CACHE_TTL_MS) return memCache.items;
-  const disk = readDiskCache();
+  const disk = await readDiskCache();
   if (disk) {
     memCache = { ts: Date.now(), items: disk };
     return disk;
   }
   if (!inflight) {
     inflight = fetchCoinGeckoCoins()
-      .then((items) => {
+      .then(async (items) => {
         memCache = { ts: Date.now(), items };
-        saveDiskCache(items);
+        await saveDiskCache(items);
         return items;
       })
       .catch(() => {

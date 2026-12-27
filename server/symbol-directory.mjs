@@ -5,13 +5,9 @@
  *  - wickline us-etfs.json     -> tüm ABD ETF'leri (kod + ad)
  * 24 saat diske önbelleklenir; ağ hatasında son kayıt veya küratörlü yedek kullanılır.
  */
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readJsonFile, writeJsonFile } from './storage.mjs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const CACHE_DIR = path.join(__dirname, 'cache');
-const CACHE_FILE = path.join(CACHE_DIR, 'symbol-directory.json');
+const CACHE_FILE = 'finhub-cache/symbol-directory.json';
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 const UA =
@@ -74,31 +70,19 @@ async function fetchGithubEtfs() {
   return out;
 }
 
-function readCache() {
-  try {
-    if (!fs.existsSync(CACHE_FILE)) return null;
-    const parsed = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf-8'));
-    if (!Array.isArray(parsed?.symbols) || !parsed.symbols.length) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
+async function readCache() {
+  const parsed = await readJsonFile(CACHE_FILE);
+  if (!Array.isArray(parsed?.symbols) || !parsed.symbols.length) return null;
+  return parsed;
 }
 
-function writeCache(symbols) {
-  try {
-    if (!fs.existsSync(CACHE_DIR)) fs.mkdirSync(CACHE_DIR, { recursive: true });
-    const tmp = `${CACHE_FILE}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ updatedAtMs: Date.now(), symbols }), 'utf-8');
-    fs.renameSync(tmp, CACHE_FILE);
-  } catch {
-    // ignore
-  }
+async function writeCache(symbols) {
+  await writeJsonFile(CACHE_FILE, { updatedAtMs: Date.now(), symbols });
 }
 
 export async function getSymbolDirectory(fallbackSymbols = []) {
   if (mem) return mem;
-  const cached = readCache();
+  const cached = await readCache();
   if (cached && Date.now() - (cached.updatedAtMs || 0) < CACHE_TTL_MS) {
     mem = cached.symbols;
     return mem;
@@ -123,11 +107,11 @@ export async function getSymbolDirectory(fallbackSymbols = []) {
       if (etfsRes.status === 'fulfilled') addAll(etfsRes.value);
 
       if (merged.length > 500) {
-        writeCache(merged);
+        await writeCache(merged);
         return merged;
       }
 
-      const stale = readCache();
+      const stale = await readCache();
       if (stale) return stale.symbols;
 
       // Son çare: yerel katalog (küratörlü liste)

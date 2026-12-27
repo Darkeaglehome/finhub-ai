@@ -23,6 +23,12 @@ Uygulama `http://localhost:3001` adresinde açılır.
 
 ## Canlı Yayın
 
-Render üzerinde `render.yaml` ile otomatik yayınlanır. Render, GitHub deposundaki her değişiklikte yeniden derler ve başlatır.
+Uygulama Cloudflare Workers üzerinde yayında: **https://finhub-ai.darkeaglehome.workers.dev**
 
-Not: Ücretsiz Render planında dosya sistemi geçicidir. Önbellek ve kullanıcı listesi yeniden başlatmada sıfırlanabilir; sunucu bunları kendisi yeniden oluşturur.
+- API istekleri `worker/index.mjs` içinde işlenir, statik dosyalar `dist` klasöründen sunulur.
+- Mum verileri ve liste verileri Cloudflare KV (`FINHUB_KV`) içinde saklanır. Sunucu her seferinde tüm veriyi çekmez; son mumdan sonraki eksik tarihleri Yahoo'dan alıp mevcut veriyle birleştirir.
+- Yayınlama: `npm run build` sonrası `wrangler deploy`.
+
+## Ortam Değişkenleri
+
+- `GEMINI_API_KEY` (isteğe bağlı): AI derin yorumu için Gemini anahtarı. Anahtar arayüzden de girilebilir.

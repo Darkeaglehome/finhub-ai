@@ -1,43 +1,24 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readJsonFile, writeJsonFile } from './storage.mjs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const CACHE_DIR = path.join(__dirname, 'cache');
-const CUSTOM_WATCHLIST_FILE = path.join(CACHE_DIR, 'custom-watchlist.json');
-
-if (!fs.existsSync(CACHE_DIR)) {
-  fs.mkdirSync(CACHE_DIR, { recursive: true });
-}
+const CACHE_DIR = 'finhub-cache';
+const CUSTOM_WATCHLIST_FILE = `${CACHE_DIR}/custom-watchlist.json`;
 
 function safeFileName(symbol, interval) {
   const s = String(symbol).toUpperCase().replace(/[^A-Z0-9.^=\-]/g, '_');
   const i = String(interval).toLowerCase().replace(/[^a-z0-9]/g, '_');
-  return path.join(CACHE_DIR, `${s}__${i}.json`);
+  return `${CACHE_DIR}/${s}__${i}.json`;
 }
 
-export function loadStoredSeries(symbol, interval) {
+export async function loadStoredSeries(symbol, interval) {
   const fp = safeFileName(symbol, interval);
-  if (!fs.existsSync(fp)) return null;
-  try {
-    const raw = fs.readFileSync(fp, 'utf-8');
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed?.candles) || parsed.candles.length === 0) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
+  const parsed = await readJsonFile(fp);
+  if (!Array.isArray(parsed?.candles) || parsed.candles.length === 0) return null;
+  return parsed;
 }
 
-export function saveStoredSeries(symbol, interval, record) {
+export async function saveStoredSeries(symbol, interval, record) {
   const fp = safeFileName(symbol, interval);
-  try {
-    const tmp = `${fp}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(record), 'utf-8');
-    fs.renameSync(tmp, fp);
-  } catch {
-    // ignore disk write errors gracefully
-  }
+  await writeJsonFile(fp, record);
 }
 
 /**
@@ -66,10 +47,9 @@ export function mergeCandles(existingCandles, incomingCandles, maxBars = 400) {
 }
 
 /** Kullanıcının takip listesine eklediği semboller (sunucuda kalıcı) */
-export function loadCustomWatchlist() {
+export async function loadCustomWatchlist() {
   try {
-    if (!fs.existsSync(CUSTOM_WATCHLIST_FILE)) return [];
-    const parsed = JSON.parse(fs.readFileSync(CUSTOM_WATCHLIST_FILE, 'utf-8'));
+    const parsed = await readJsonFile(CUSTOM_WATCHLIST_FILE);
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((it) => it && typeof it.symbol === 'string')
@@ -84,13 +64,6 @@ export function loadCustomWatchlist() {
   }
 }
 
-export function saveCustomWatchlist(items) {
-  try {
-    const tmp = `${CUSTOM_WATCHLIST_FILE}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(items, null, 2), 'utf-8');
-    fs.renameSync(tmp, CUSTOM_WATCHLIST_FILE);
-    return true;
-  } catch {
-    return false;
-  }
+export async function saveCustomWatchlist(items) {
+  return writeJsonFile(CUSTOM_WATCHLIST_FILE, items);
 }

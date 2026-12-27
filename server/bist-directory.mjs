@@ -4,39 +4,23 @@
  * İçerik: XU030 (BIST 30), XU100 (BIST 100), XU500 (BIST 500), XUTUM (Tüm BIST)
  * 24 saat diske önbelleklenir; hata durumunda son kayıt veya küratörlü liste kullanılır.
  */
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readJsonFile, writeJsonFile } from './storage.mjs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const CACHE_DIR = path.join(__dirname, 'cache');
-const CACHE_FILE = path.join(CACHE_DIR, 'bist-directory.json');
+const CACHE_FILE = 'finhub-cache/bist-directory.json';
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const SOURCE_URL = 'https://www.borsaistanbul.com/datum/hisse_endeks_ds.csv';
 
 let mem = null;
 let loadingPromise = null;
 
-function readCache() {
-  try {
-    if (!fs.existsSync(CACHE_FILE)) return null;
-    const parsed = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf-8'));
-    if (!parsed?.groups?.xu100?.length) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
+async function readCache() {
+  const parsed = await readJsonFile(CACHE_FILE);
+  if (!parsed?.groups?.xu100?.length) return null;
+  return parsed;
 }
 
-function writeCache(data) {
-  try {
-    if (!fs.existsSync(CACHE_DIR)) fs.mkdirSync(CACHE_DIR, { recursive: true });
-    const tmp = `${CACHE_FILE}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(data), 'utf-8');
-    fs.renameSync(tmp, CACHE_FILE);
-  } catch {
-    // ignore
-  }
+async function writeCache(data) {
+  await writeJsonFile(CACHE_FILE, data);
 }
 
 async function fetchBistCsv() {
@@ -102,7 +86,7 @@ function parseBistCsv(text) {
 
 export async function getBistDirectory(fallbackList = []) {
   if (mem) return mem;
-  const cached = readCache();
+  const cached = await readCache();
   if (cached && Date.now() - (cached.updatedAtMs || 0) < CACHE_TTL_MS) {
     mem = cached;
     return mem;
@@ -113,12 +97,12 @@ export async function getBistDirectory(fallbackList = []) {
         const text = await fetchBistCsv();
         const data = parseBistCsv(text);
         if (data.groups.xu100.length >= 80 && data.groups.xu030.length >= 25) {
-          writeCache(data);
+          await writeCache(data);
           return data;
         }
         throw new Error('BIST listeleri beklenen boyutta değil');
       } catch {
-        const stale = readCache();
+        const stale = await readCache();
         if (stale) return stale;
         // Son çare: yerel küratörlü liste
         const fb = fallbackList.map((it) => ({ ...it }));

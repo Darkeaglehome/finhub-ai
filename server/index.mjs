@@ -48,7 +48,7 @@ const VALID_GROUPS = [
 const ALL_KNOWN = new Map(WATCHLIST.map((w) => [w.symbol, w]));
 
 async function getGroupItems(group) {
-  if (group === 'custom') return loadCustomWatchlist();
+  if (group === 'custom') return await loadCustomWatchlist();
   if (group === 'crypto') return getCryptoDirectory();
   if (group === 'bist30' || group === 'bist100' || group === 'bist500' || group === 'bist') {
     const dir = await getBistDirectory(SYMBOL_GROUPS.bist);
@@ -277,7 +277,7 @@ async function getMarketData(symbolRaw, intervalRaw, forceRefresh = false) {
   }
 
   // 2) Diskte kayıtlı geçmiş var mı kontrol et (sunucu kapansa bile kaldığı yerden devam)
-  const stored = loadStoredSeries(symbol, interval);
+  const stored = await loadStoredSeries(symbol, interval);
   let data = null;
   let syncMode = 'full';
   let fetchedBars = 0;
@@ -315,7 +315,7 @@ async function getMarketData(symbolRaw, intervalRaw, forceRefresh = false) {
           source: 'yahoo-live',
         };
 
-        saveStoredSeries(symbol, interval, {
+        await saveStoredSeries(symbol, interval, {
           symbol,
           interval,
           source: 'yahoo-live',
@@ -344,7 +344,7 @@ async function getMarketData(symbolRaw, intervalRaw, forceRefresh = false) {
       fetchedBars = fresh.candles.length;
       data = fresh;
 
-      saveStoredSeries(symbol, interval, {
+      await saveStoredSeries(symbol, interval, {
         symbol,
         interval,
         source: 'yahoo-live',
@@ -590,7 +590,7 @@ async function getVolumeSurgeScan(marketRaw, intervalRaw) {
   else if (market === 'bist500') pool = bistDir.groups.xu500;
   else if (market === 'bist') pool = bistDir.groups.all;
   else if (market === 'global') pool = [...SYMBOL_GROUPS.stocks, ...SYMBOL_GROUPS.global];
-  else if (market === 'custom') pool = loadCustomWatchlist();
+  else if (market === 'custom') pool = await loadCustomWatchlist();
   else if (market === 'crypto') pool = await getCryptoDirectory();
   else if (market === 'all') pool = [...bistDir.groups.all, ...SYMBOL_GROUPS.stocks, ...SYMBOL_GROUPS.global];
   else pool = SYMBOL_GROUPS[market] || SYMBOL_GROUPS.stocks;
@@ -662,9 +662,9 @@ app.get('/api/symbols/stats', async (_req, res) => {
 });
 
 // Endpoint: Özel takip listesi içeriğini getir
-app.get('/api/watchlist/custom', (req, res) => {
+app.get('/api/watchlist/custom', async (req, res) => {
   try {
-    res.json({ items: loadCustomWatchlist() });
+    res.json({ items: await loadCustomWatchlist() });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -676,7 +676,7 @@ app.post('/api/watchlist/custom', async (req, res) => {
     const rawSymbol = String(req.body?.symbol || '').toUpperCase().replace(/[^A-Z0-9.\-^=]/g, '');
     if (!rawSymbol) return res.status(400).json({ error: 'Geçersiz sembol' });
     const rawName = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 80) : '';
-    const existing = loadCustomWatchlist();
+    const existing = await loadCustomWatchlist();
     if (existing.some((it) => it.symbol === rawSymbol)) {
       return res.json({ ok: true, added: false, items: existing });
     }
@@ -690,7 +690,7 @@ app.post('/api/watchlist/custom', async (req, res) => {
         basePrice: known?.basePrice || 100,
       },
     ];
-    saveCustomWatchlist(next);
+    await saveCustomWatchlist(next);
     res.json({ ok: true, added: true, items: next });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -698,12 +698,12 @@ app.post('/api/watchlist/custom', async (req, res) => {
 });
 
 // Endpoint: Özel takip listesinden sembol çıkar
-app.delete('/api/watchlist/custom/:symbol', (req, res) => {
+app.delete('/api/watchlist/custom/:symbol', async (req, res) => {
   try {
     const rawSymbol = String(req.params.symbol || '').toUpperCase().replace(/[^A-Z0-9.\-^=]/g, '');
-    const existing = loadCustomWatchlist();
+    const existing = await loadCustomWatchlist();
     const next = existing.filter((it) => it.symbol !== rawSymbol);
-    saveCustomWatchlist(next);
+    await saveCustomWatchlist(next);
     res.json({ ok: true, items: next });
   } catch (err) {
     res.status(500).json({ error: err.message });
