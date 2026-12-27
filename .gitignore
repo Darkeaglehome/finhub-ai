@@ -1,0 +1,7 @@
+node_modules/
+dist/
+server/cache/
+*.log
+.env
+.env.*
+tumhisse.xlsx
