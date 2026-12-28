@@ -684,6 +684,7 @@ export function calculateTahtaciAccumulation(candles, options = {}) {
   let downVol = 0;
   let absorbVol = 0;
   let distVol = 0;
+  let netVol = 0;
   let hi = -Infinity;
   let lo = Infinity;
 
@@ -699,6 +700,8 @@ export function calculateTahtaciAccumulation(candles, options = {}) {
     else negMfv += -clv * vol;
     if (c.close > prevClose) upVol += vol;
     else if (c.close < prevClose) downVol += vol;
+    // Net Hacim: yükselen mumlarda +hacim, düşen mumlarda -hacim (hacim indikatörüyle aynı tanım)
+    netVol += c.close >= c.open ? vol : -vol;
 
     if (range > 0 && vol > 0) {
       const body = Math.abs(c.close - c.open) / range;
@@ -726,6 +729,7 @@ export function calculateTahtaciAccumulation(candles, options = {}) {
 
   const moneyFlowRatio = mfvSum / totalVol; // -1 .. +1 (CMF benzeri)
   const obvRatio = clamp(obvDelta / totalVol, -1, 1);
+  const netVolumeRatio = clamp(netVol / totalVol, -1, 1);
   const posFlow = posMfv / totalVol;
   const negFlow = negMfv / totalVol;
   const upShare = upVol + downVol > 0 ? upVol / (upVol + downVol) : 0.5;
@@ -738,45 +742,52 @@ export function calculateTahtaciAccumulation(candles, options = {}) {
   const floatEstimated = !floatShares;
   const turnover = floatShares ? totalVol / floatShares : 2.5;
 
-  // Yıllık emilim ve dağıtım verimi (0..1)
-  const absorbRate = clamp01(posFlow * 0.6 + absorption * 0.8);
-  const distributeRate = clamp01(negFlow * 0.6 + distributionPressure * 0.8);
-
-  // Doygunluk: devir hızı ve verim arttıkça fiili dolaşımda tutulan/dağıtılan pay artar
-  const baseHeld = 1 - Math.exp(-0.6 * turnover * absorbRate);
-  const baseDist = 1 - Math.exp(-0.4 * turnover * distributeRate);
+  // İşlem canlılığı (0..1): yıllık devir hızı yükseldikçe artar, aşırı doygunluğa ulaşmaz
+  const activity = floatEstimated ? 0.6 : clamp01(turnover / (turnover + 3));
 
   // Yıllık pencere yönü: toplama mı dağıtma mı? (tüm yıllık mumlar üzerinden)
   const recentFlow = moneyFlowRatio;
   const recentObv = obvRatio;
-  const bias = clamp(recentFlow * 0.55 + recentObv * 0.45, -1, 1);
+  const recentNetVol = netVolumeRatio;
+  // Yön: para akışı + OBV + net hacim birlikte değerlendirilir
+  const bias = clamp(recentFlow * 0.4 + recentObv * 0.35 + recentNetVol * 0.25, -1, 1);
   const score = Math.round(bias * 100);
 
-  let phase = 'NÖTR';
-  if (score >= 12) phase = 'TOPLAMA';
-  else if (score <= -12) phase = 'DAĞITMA';
+  // Emilim ve dağıtım kalitesi (0..1); tipik yıllık oranlar ~0.10-0.20'ye göre normalize edilir
+  const absQuality = clamp01(absorption / 0.25);
+  const distQuality = clamp01(distributionPressure / 0.25);
+  const accumSignal = clamp01(0.7 * clamp01(bias / 0.35) + 0.3 * absQuality);
+  const distSignal = clamp01(0.7 * clamp01(-bias / 0.35) + 0.3 * distQuality);
 
-  // İki ayrı oran: elinde tuttuğu tahmini hisse oranı ve dağıtım oranı (fiili dolaşımın %'si)
-  let heldPct = Math.round(baseHeld * 100 * (1 + 0.45 * bias));
-  let distributionPct = Math.round(baseDist * 100 * (1 - 0.45 * bias));
-  heldPct = clamp(heldPct, 6, 78);
-  distributionPct = clamp(distributionPct, 5, 60);
+  // İki ayrı oran: tahtacının elinde tuttuğu tahmini oran ve dağıtılan oran (fiili dolaşımın %'si)
+  // Yön ve işlem canlılığı birlikte belirler; NÖTR durumda iki oran da düşük kalır.
+  let heldPct = Math.round(clamp(12 + 58 * accumSignal * (0.35 + 0.65 * activity), 12, 70));
+  let distributionPct = Math.round(clamp(8 + 54 * distSignal * (0.35 + 0.65 * activity), 8, 62));
   const accumulatedPct = Math.round(bias * 100);
 
-  const agreement = Math.sign(recentFlow) === Math.sign(recentObv) ? 8 : 0;
+  // Hakimiyet seviyesi: düşük oranla tahtacı hakim sayılmaz
+  const dominance = heldPct >= 40 ? 'GÜÇLÜ' : heldPct >= 25 ? 'ORTA' : 'ZAYIF';
+
+  let phase = 'NÖTR';
+  if (score >= 12 && heldPct >= 25) phase = 'TOPLAMA';
+  else if (score <= -12 && distributionPct >= 25) phase = 'DAĞITMA';
+
+  const signs = [recentFlow, recentObv, recentNetVol].map((v) => Math.sign(v));
+  const agreement = signs[0] !== 0 && signs[0] === signs[1] && signs[1] === signs[2] ? 8 : 0;
   const confidence = clamp(
-    Math.round(45 + Math.abs(bias) * 28 + Math.min(1, turnover / 6) * 20 + agreement - (floatEstimated ? 5 : 0)),
+    Math.round(45 + Math.abs(bias) * 25 + activity * 15 + agreement - (floatEstimated ? 12 : 0)),
     35,
-    95
+    92
   );
 
   const floatNote = floatEstimated ? ' (dolaşım verisi alınamadığı için tahmini devir hızıyla)' : '';
+  const dominanceNote = `Hakimiyet: ${dominance} (elinde tutulan oran %${heldPct}).`;
   const summary =
     phase === 'TOPLAMA'
-      ? `Son ${lookbackDays} günlük (${n} mum) veriye${floatNote} göre tahtacının elinde tuttuğu tahmini hisse oranı fiili dolaşımın %${heldPct}'i; dağıtım oranı %${distributionPct}. Yıllık veride alım baskısı var.`
+      ? `Son ${lookbackDays} günlük (${n} mum) veriye${floatNote} göre tahtacının elinde tuttuğu tahmini hisse oranı fiili dolaşımın %${heldPct}'i; dağıtım oranı %${distributionPct}. ${dominanceNote} Yıllık veride alım baskısı var.`
       : phase === 'DAĞITMA'
-        ? `Son ${lookbackDays} günlük (${n} mum) veriye${floatNote} göre tahtacının elinde tuttuğu tahmini hisse oranı fiili dolaşımın %${heldPct}'i; dağıtım oranı %${distributionPct}. Yıllık veride satış baskısı var.`
-        : `Son ${lookbackDays} günlük (${n} mum) veriye${floatNote} göre tahtacının elinde tuttuğu tahmini hisse oranı fiili dolaşımın %${heldPct}'i; dağıtım oranı %${distributionPct}. Yıllık veride yön belirsiz.`;
+        ? `Son ${lookbackDays} günlük (${n} mum) veriye${floatNote} göre tahtacının elinde tuttuğu tahmini hisse oranı fiili dolaşımın %${heldPct}'i; dağıtım oranı %${distributionPct}. ${dominanceNote} Yıllık veride satış baskısı var.`
+        : `Son ${lookbackDays} günlük (${n} mum) veriye${floatNote} göre tahtacının elinde tuttuğu tahmini hisse oranı fiili dolaşımın %${heldPct}'i; dağıtım oranı %${distributionPct}. ${dominanceNote} Yıllık veride yön belirsiz.`;
 
   return {
     phase,
@@ -785,6 +796,7 @@ export function calculateTahtaciAccumulation(candles, options = {}) {
     accumulatedPct,
     heldPct,
     distributionPct,
+    dominance,
     lookback: n,
     lookbackDays,
     turnover: round(turnover, 2),
@@ -792,6 +804,8 @@ export function calculateTahtaciAccumulation(candles, options = {}) {
     floatEstimated,
     moneyFlowRatio: round(moneyFlowRatio, 3),
     obvRatio: round(obvRatio, 3),
+    netVolume: Math.round(netVol),
+    netVolumeRatio: round(netVolumeRatio, 3),
     upVolShare: round(upShare, 3),
     absorption: round(absorption, 3),
     distributionPressure: round(distributionPressure, 3),

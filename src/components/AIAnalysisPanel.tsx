@@ -255,7 +255,10 @@ export default function AIAnalysisPanel({
             </div>
 
             <div className="flex justify-between items-center text-[9px] font-mono text-slate-500 mt-1.5">
-              <span>Son 1 yıl · {tahtaci.lookback} mum</span>
+              <span>
+                Son 1 yıl · {tahtaci.lookback} mum
+                {tahtaci.dominance ? ` · Hakimiyet ${tahtaci.dominance}` : ''}
+              </span>
               <span>
                 Güven %{tahtaci.confidence} · Devir {tahtaci.turnover.toFixed(1)}x
               </span>
@@ -290,6 +293,17 @@ export default function AIAnalysisPanel({
                 <div className={tahtaci.obvRatio >= 0 ? 'text-[#26a69a]' : 'text-[#ef5350]'}>
                   {tahtaci.obvRatio >= 0 ? '+' : ''}
                   {(tahtaci.obvRatio * 100).toFixed(0)}%
+                </div>
+              </div>
+              <div className="rounded bg-[#131722] border border-[#2a2e39]/70 px-2 py-1.5">
+                <div className="text-[9px] font-sans text-slate-400">Net Hacim Eğilimi</div>
+                <div
+                  className={
+                    (tahtaci.netVolumeRatio ?? 0) >= 0 ? 'text-[#26a69a]' : 'text-[#ef5350]'
+                  }
+                >
+                  {(tahtaci.netVolumeRatio ?? 0) >= 0 ? '+' : ''}
+                  {((tahtaci.netVolumeRatio ?? 0) * 100).toFixed(0)}%
                 </div>
               </div>
               <div className="rounded bg-[#131722] border border-[#2a2e39]/70 px-2 py-1.5">

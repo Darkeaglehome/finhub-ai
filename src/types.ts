@@ -85,6 +85,7 @@ export interface TahtaciData {
   accumulatedPct: number;
   heldPct: number;
   distributionPct: number;
+  dominance?: 'GÜÇLÜ' | 'ORTA' | 'ZAYIF';
   lookback: number;
   lookbackDays?: number;
   turnover: number;
@@ -92,6 +93,8 @@ export interface TahtaciData {
   floatEstimated?: boolean;
   moneyFlowRatio: number;
   obvRatio: number;
+  netVolume?: number;
+  netVolumeRatio?: number;
   upVolShare: number;
   absorption: number;
   distributionPressure?: number;
