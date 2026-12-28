@@ -78,6 +78,27 @@ export interface ChartMarker {
   text: string;
 }
 
+export interface TahtaciData {
+  phase: 'TOPLAMA' | 'DAĞITMA' | 'NÖTR';
+  score: number;
+  confidence: number;
+  accumulatedPct: number;
+  heldPct: number;
+  distributionPct: number;
+  lookback: number;
+  lookbackDays?: number;
+  turnover: number;
+  floatShares?: number | null;
+  floatEstimated?: boolean;
+  moneyFlowRatio: number;
+  obvRatio: number;
+  upVolShare: number;
+  absorption: number;
+  distributionPressure?: number;
+  rangePosition: number;
+  summary: string;
+}
+
 export interface AnalysisData {
   symbol: string;
   interval: IntervalKey;
@@ -152,6 +173,7 @@ export interface AnalysisData {
     levels: { ratio: number; price: number }[];
   } | null;
   signals: SignalItem[];
+  tahtaci?: TahtaciData | null;
   summary: string;
   reasoning: string[];
   disclaimer: string;

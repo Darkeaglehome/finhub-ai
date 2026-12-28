@@ -22,21 +22,59 @@ export async function saveStoredSeries(symbol, interval, record) {
 }
 
 /**
+ * Günlük mumları aynı takvim gününe (UTC) göre tek mumda toplar.
+ * Yahoo artımlı güncellemede aynı gün için intraday zaman damgası döndürebilir;
+ * bu durum grafikte aynı gün için birden fazla mum çizilmesini engeller.
+ */
+export function collapseDailyCandles(candles) {
+  const list = (candles || []).filter((c) => Number.isFinite(c?.time)).sort((a, b) => a.time - b.time);
+  const out = [];
+  const byDay = new Map();
+  for (const c of list) {
+    const day = Math.floor(c.time / 86400);
+    const prev = byDay.get(day);
+    if (!prev) {
+      const entry = { ...c };
+      byDay.set(day, entry);
+      out.push(entry);
+    } else {
+      prev.high = Math.max(prev.high, c.high);
+      prev.low = Math.min(prev.low, c.low);
+      prev.close = c.close;
+      prev.volume = c.volume;
+    }
+  }
+  return out;
+}
+
+/**
  * Eski mum dizisi ile yeni gelen mum dizisini `time` anahtarına göre birleştirir.
  * Aynı timestamp varsa güncel mum eskisinin üzerine yazar.
+ * `options.daily` verilirse aynı takvim gününe ait mumlar tek mumda birleştirilir.
  */
-export function mergeCandles(existingCandles, incomingCandles, maxBars = 400) {
+export function mergeCandles(existingCandles, incomingCandles, maxBars = 400, options = {}) {
+  const daily = Boolean(options.daily);
+  const base = daily ? collapseDailyCandles(existingCandles) : existingCandles || [];
+  const incoming = daily ? collapseDailyCandles(incomingCandles) : incomingCandles || [];
+  const keyOf = (c) => (daily ? Math.floor(c.time / 86400) : c.time);
   const map = new Map();
-  for (const c of existingCandles || []) {
-    if (Number.isFinite(c?.time)) map.set(c.time, c);
+  for (const c of base) {
+    if (Number.isFinite(c?.time)) map.set(keyOf(c), c);
   }
   let added = 0;
   let updated = 0;
-  for (const c of incomingCandles || []) {
+  for (const c of incoming) {
     if (!Number.isFinite(c?.time)) continue;
-    if (map.has(c.time)) updated++;
-    else added++;
-    map.set(c.time, c);
+    const key = keyOf(c);
+    if (map.has(key)) {
+      updated++;
+      const prev = map.get(key);
+      // Günlük mumda mevcut zaman damgasını koru, fiyat/hacmi güncelle
+      map.set(key, daily ? { ...c, time: prev.time } : c);
+    } else {
+      added++;
+      map.set(key, c);
+    }
   }
   const merged = Array.from(map.values()).sort((a, b) => a.time - b.time);
   return {

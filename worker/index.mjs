@@ -2,11 +2,13 @@
  * Cloudflare Workers giriş noktası.
  * /api/* istekleri burada işlenir; diğer istekler statik dosyalara (dist) gider.
  */
-import { runQuantitativeAIAnalysis, analyzeVolumeSurgeMetrics } from '../server/indicators.mjs';
+import { runQuantitativeAIAnalysis, analyzeVolumeSurgeMetrics, calculateTahtaciAccumulation } from '../server/indicators.mjs';
+import { getFloatShares } from '../server/fundamentals.mjs';
 import {
   loadStoredSeries,
   saveStoredSeries,
   mergeCandles,
+  collapseDailyCandles,
   loadCustomWatchlist,
   saveCustomWatchlist,
 } from '../server/data-store.mjs';
@@ -46,12 +48,27 @@ const VALID_GROUPS = [
 ];
 const ALL_KNOWN = new Map(WATCHLIST.map((w) => [w.symbol, w]));
 
+const withoutSymbols = (list, exclude) => {
+  const ex = new Set((exclude || []).map((it) => it.symbol));
+  return (list || []).filter((it) => !ex.has(it.symbol));
+};
+
 async function getGroupItems(group) {
   if (group === 'custom') return await loadCustomWatchlist();
   if (group === 'crypto') return getCryptoDirectory();
   if (group === 'bist30' || group === 'bist100' || group === 'bist500' || group === 'bist') {
     const dir = await getBistDirectory(SYMBOL_GROUPS.bist);
-    const key = group === 'bist30' ? 'xu030' : group === 'bist100' ? 'xu100' : group === 'bist500' ? 'xu500' : 'all';
+    // BIST 100 grubunda BIST 30 kağıtlarını gösterme
+    if (group === 'bist100') {
+      const list = withoutSymbols(dir.groups.xu100, dir.groups.xu030);
+      return list.length ? list : dir.groups.xu100 || SYMBOL_GROUPS.bist;
+    }
+    // BIST 500 grubunda hem BIST 30 hem BIST 100 hisselerini gösterme
+    if (group === 'bist500') {
+      const list = withoutSymbols(dir.groups.xu500, [...(dir.groups.xu100 || []), ...(dir.groups.xu030 || [])]);
+      return list.length ? list : dir.groups.xu500 || SYMBOL_GROUPS.bist;
+    }
+    const key = group === 'bist30' ? 'xu030' : 'all';
     return dir.groups[key] || SYMBOL_GROUPS.bist;
   }
   return SYMBOL_GROUPS[group] || SYMBOL_GROUPS.stocks;
@@ -294,6 +311,7 @@ async function getMarketData(symbolRaw, intervalRaw, forceRefresh = false) {
   }
 
   const stored = await loadStoredSeries(symbol, interval);
+  if (stored && interval === '1d') stored.candles = collapseDailyCandles(stored.candles);
   let data = null;
   let syncMode = 'full';
   let fetchedBars = 0;
@@ -310,7 +328,7 @@ async function getMarketData(symbolRaw, intervalRaw, forceRefresh = false) {
       const sinceSec = lastCandle.time - cfg.stepSec;
       try {
         const delta = await fetchYahooCandles(symbol, interval, sinceSec);
-        const merged = mergeCandles(stored.candles, delta.candles, cfg.bars + 40);
+        const merged = mergeCandles(stored.candles, delta.candles, cfg.bars + 40, { daily: interval === '1d' });
         const finalCandles = merged.candles.slice(-cfg.bars);
         fetchedBars = delta.candles.length;
         syncMode = 'incremental';
@@ -380,6 +398,9 @@ async function getMarketData(symbolRaw, intervalRaw, forceRefresh = false) {
     }
   }
 
+  // Günlük grafikte bir gün = tek mum (aynı gün güncellemeleri yeni mum eklemez)
+  if (interval === '1d') data.candles = collapseDailyCandles(data.candles);
+
   const last = data.candles[data.candles.length - 1];
   const prev = data.candles[data.candles.length - 2] || last;
   const change = Number((last.close - prev.close).toFixed(2));
@@ -387,6 +408,22 @@ async function getMarketData(symbolRaw, intervalRaw, forceRefresh = false) {
 
   const analysis = runQuantitativeAIAnalysis(symbol, interval, data.candles);
   const performance = computePerformance(data.candles);
+  // Tahtacı tahmini her zaman yıllık günlük mumlarla ve fiili dolaşım (float) ile hesaplanır
+  try {
+    let dailyCandles = data.candles;
+    if (interval !== '1d') {
+      try {
+        const daily = await getMarketData(symbol, '1d', false);
+        if (daily?.candles?.length >= 10) dailyCandles = daily.candles;
+      } catch {
+        // günlük veri alınamazsa mevcut mumlarla yıllık pencere denenir
+      }
+    }
+    const floatShares = await getFloatShares(symbol);
+    analysis.tahtaci = calculateTahtaciAccumulation(dailyCandles, { lookbackDays: 365, floatShares });
+  } catch {
+    // tahtacı tahmini alınamazsa analiz yine de döner
+  }
 
   const payload = {
     symbol,
@@ -470,8 +507,8 @@ async function getVolumeSurgeScan(marketRaw, intervalRaw) {
   const bistDir = await getBistDirectory(SYMBOL_GROUPS.bist);
   let pool;
   if (market === 'bist30') pool = bistDir.groups.xu030;
-  else if (market === 'bist100') pool = bistDir.groups.xu100;
-  else if (market === 'bist500') pool = bistDir.groups.xu500;
+  else if (market === 'bist100') pool = withoutSymbols(bistDir.groups.xu100, bistDir.groups.xu030);
+  else if (market === 'bist500') pool = withoutSymbols(bistDir.groups.xu500, [...(bistDir.groups.xu100 || []), ...(bistDir.groups.xu030 || [])]);
   else if (market === 'bist') pool = bistDir.groups.all;
   else if (market === 'global') pool = [...SYMBOL_GROUPS.stocks, ...SYMBOL_GROUPS.global];
   else if (market === 'custom') pool = await loadCustomWatchlist();

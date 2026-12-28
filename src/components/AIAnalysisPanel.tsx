@@ -11,6 +11,7 @@ import {
   KeyRound,
   ChevronDown,
   ChevronUp,
+  Radar,
 } from 'lucide-react';
 import type { AnalysisData, PerformanceData } from '../types';
 
@@ -45,6 +46,8 @@ export default function AIAnalysisPanel({
   const posValue = shares * analysis.plan.entry;
 
   const gaugeLeft = Math.max(0, Math.min(100, (analysis.score + 100) / 2));
+  const tahtaci = analysis.tahtaci;
+  const tahtaciMarkerLeft = tahtaci ? Math.max(0, Math.min(100, (tahtaci.score + 100) / 2)) : 50;
 
   const runGeminiExplain = async () => {
     setLlmLoading(true);
@@ -203,6 +206,112 @@ export default function AIAnalysisPanel({
             </p>
           )}
         </div>
+
+        {/* Tahtacı (Büyük Oyuncu) Toplama Tahmini */}
+        {tahtaci && (
+          <div className="rounded-lg border border-[#2a2e39] bg-[#0f131d] p-3">
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-white">
+                <Radar className="w-3.5 h-3.5 text-fuchsia-400" />
+                Tahtacı Toplama Tahmini
+              </div>
+              <span
+                className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${
+                  tahtaci.phase === 'TOPLAMA'
+                    ? 'bg-[#26a69a]/15 text-[#26a69a] border-[#26a69a]/40'
+                    : tahtaci.phase === 'DAĞITMA'
+                      ? 'bg-[#ef5350]/15 text-[#ef5350] border-[#ef5350]/40'
+                      : 'bg-slate-600/20 text-slate-300 border-slate-500/40'
+                }`}
+              >
+                {tahtaci.phase}
+              </span>
+            </div>
+
+            {/* İki ayrı oran: elinde tuttuğu tahmini hisse oranı + dağıtım oranı */}
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-lg p-2.5 border border-[#26a69a]/40 bg-[#26a69a]/10">
+                <div className="text-[9.5px] text-slate-300 uppercase tracking-wide leading-tight">
+                  Elinde Tutulan (Tahmini)
+                </div>
+                <div className="text-2xl font-bold font-mono tabular-nums text-[#26a69a] mt-0.5">
+                  %{tahtaci.heldPct}
+                </div>
+                <div className="text-[9px] text-slate-500 leading-snug mt-0.5">
+                  Fiili dolaşımdaki payın tahmini oranı
+                </div>
+              </div>
+              <div className="rounded-lg p-2.5 border border-[#ef5350]/40 bg-[#ef5350]/10">
+                <div className="text-[9.5px] text-slate-300 uppercase tracking-wide leading-tight">
+                  Dağıtım Oranı (Tahmini)
+                </div>
+                <div className="text-2xl font-bold font-mono tabular-nums text-[#ef5350] mt-0.5">
+                  %{tahtaci.distributionPct}
+                </div>
+                <div className="text-[9px] text-slate-500 leading-snug mt-0.5">
+                  Fiili dolaşımın dağıtılan tahmini oranı
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-between items-center text-[9px] font-mono text-slate-500 mt-1.5">
+              <span>Son 1 yıl · {tahtaci.lookback} mum</span>
+              <span>
+                Güven %{tahtaci.confidence} · Devir {tahtaci.turnover.toFixed(1)}x
+              </span>
+            </div>
+
+            <div className="mt-2">
+              <div className="flex justify-between text-[9px] font-mono text-slate-400 mb-1">
+                <span className="text-[#ef5350]">DAĞITMA (-100)</span>
+                <span className="text-white font-semibold">
+                  Skor: {tahtaci.score > 0 ? '+' : ''}
+                  {tahtaci.score}
+                </span>
+                <span className="text-[#26a69a]">TOPLAMA (+100)</span>
+              </div>
+              <div className="relative h-2 rounded-full bg-gradient-to-r from-[#ef5350] via-[#475569] to-[#26a69a]">
+                <div
+                  style={{ left: `${tahtaciMarkerLeft}%` }}
+                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white border-2 border-[#0d1017] shadow"
+                />
+              </div>
+            </div>
+
+            <div className="mt-2 pt-2 border-t border-[#2a2e39]/60 grid grid-cols-2 gap-1.5 font-mono text-[10px] tabular-nums">
+              <div className="rounded bg-[#131722] border border-[#2a2e39]/70 px-2 py-1.5">
+                <div className="text-[9px] font-sans text-slate-400">Para Akışı (CMF)</div>
+                <div className={tahtaci.moneyFlowRatio >= 0 ? 'text-[#26a69a]' : 'text-[#ef5350]'}>
+                  {tahtaci.moneyFlowRatio.toFixed(3)}
+                </div>
+              </div>
+              <div className="rounded bg-[#131722] border border-[#2a2e39]/70 px-2 py-1.5">
+                <div className="text-[9px] font-sans text-slate-400">OBV Eğilimi</div>
+                <div className={tahtaci.obvRatio >= 0 ? 'text-[#26a69a]' : 'text-[#ef5350]'}>
+                  {tahtaci.obvRatio >= 0 ? '+' : ''}
+                  {(tahtaci.obvRatio * 100).toFixed(0)}%
+                </div>
+              </div>
+              <div className="rounded bg-[#131722] border border-[#2a2e39]/70 px-2 py-1.5">
+                <div className="text-[9px] font-sans text-slate-400">Emilim (Absorpsiyon)</div>
+                <div className="text-slate-200">{(tahtaci.absorption * 100).toFixed(0)}%</div>
+              </div>
+              <div className="rounded bg-[#131722] border border-[#2a2e39]/70 px-2 py-1.5">
+                <div className="text-[9px] font-sans text-slate-400">Dağıtım Baskısı</div>
+                <div className="text-slate-200">
+                  {((tahtaci.distributionPressure ?? 0) * 100).toFixed(0)}%
+                </div>
+              </div>
+            </div>
+
+            <p className="mt-2 text-[10.5px] leading-relaxed text-slate-300">{tahtaci.summary}</p>
+            <p className="mt-1.5 text-[9px] text-slate-500 leading-snug">
+              Tahmin son 1 yıllık günlük fiyat ve hacim verisi ile fiili dolaşımdaki pay sayısı kullanılarak hesaplanır
+              {tahtaci.floatEstimated ? ' (dolaşım verisi alınamadı, yaklaşık devir hızı kullanıldı)' : ''}; gerçek takas
+              verisi değildir.
+            </p>
+          </div>
+        )}
 
         {/* Dönem Getirileri Kartı */}
         <div className="rounded-lg border border-[#2a2e39] bg-[#0f131d] p-3">

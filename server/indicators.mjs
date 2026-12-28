@@ -627,6 +627,179 @@ export function calculateOBV(candles) {
 /**
  * Auto Fibonacci: son N mumdaki belirgin dip-zirve arasına otomatik düzeltme seviyeleri.
  */
+/**
+ * Tahtacı (büyük oyuncu) toplama/dağıtma tahmini — YILLIK veri üzerinden.
+ * - Pencere: son 365 günlük günlük mumlar (~252 işlem günü).
+ * - Elinde tuttuğu tahmini hisse oranı (heldPct) ve dağıtım oranı (distributionPct),
+ *   fiili dolaşımdaki pay sayısına (floatShares) oranlanır.
+ * - Yıllık fiili dolaşım devir hızı (turnover) ve emilim/dağıtım baskısı arttıkça oran doygunluğa ulaşır.
+ */
+export function calculateTahtaciAccumulation(candles, options = {}) {
+  const opts = typeof options === 'number' ? { lookbackBars: options } : options || {};
+  const lookbackDays = opts.lookbackDays ?? 365;
+  const floatShares = Number.isFinite(opts.floatShares) && opts.floatShares > 0 ? opts.floatShares : null;
+
+  if (!candles || candles.length < 10) return null;
+
+  // Aynı güne ait mumları tek mumda birleştir (gün başına 1 mum)
+  const byDay = new Map();
+  for (const c of candles) {
+    if (!Number.isFinite(c?.time)) continue;
+    const day = Math.floor(c.time / 86400);
+    const prev = byDay.get(day);
+    if (!prev) {
+      byDay.set(day, { ...c });
+    } else {
+      prev.high = Math.max(prev.high, c.high);
+      prev.low = Math.min(prev.low, c.low);
+      prev.close = c.close;
+      prev.volume = c.volume;
+    }
+  }
+  const daily = Array.from(byDay.values()).sort((a, b) => a.time - b.time);
+  if (daily.length < 10) return null;
+
+  // Son 1 yıllık mum sayısı: son mumdan geriye 365 gün içindeki günlük mum adedi
+  const lastTime = daily[daily.length - 1].time;
+  const cutoff = lastTime - lookbackDays * 86400;
+  let yearStart = daily.findIndex((c) => c.time >= cutoff);
+  if (yearStart < 0) yearStart = 0;
+  let annualCount = daily.length - yearStart;
+  if (annualCount < 10) {
+    yearStart = Math.max(0, daily.length - 10);
+    annualCount = daily.length - yearStart;
+  }
+  // Pencere: son 1 yıllık mum sayısı kadar son mum (lookbackBars verilirse o kadar)
+  const bars = Number.isFinite(opts.lookbackBars) && opts.lookbackBars > 0
+    ? Math.min(daily.length, Math.floor(opts.lookbackBars))
+    : annualCount;
+  const start = daily.length - bars;
+  const n = bars;
+
+  let totalVol = 0;
+  let mfvSum = 0;
+  let posMfv = 0;
+  let negMfv = 0;
+  let upVol = 0;
+  let downVol = 0;
+  let absorbVol = 0;
+  let distVol = 0;
+  let hi = -Infinity;
+  let lo = Infinity;
+
+  for (let i = start; i < daily.length; i++) {
+    const c = daily[i];
+    const vol = c.volume || 0;
+    const prevClose = daily[i - 1]?.close ?? c.open;
+    const range = c.high - c.low;
+    const clv = range > 0 ? (c.close - c.low - (c.high - c.close)) / range : 0;
+    totalVol += vol;
+    mfvSum += clv * vol;
+    if (clv > 0) posMfv += clv * vol;
+    else negMfv += -clv * vol;
+    if (c.close > prevClose) upVol += vol;
+    else if (c.close < prevClose) downVol += vol;
+
+    if (range > 0 && vol > 0) {
+      const body = Math.abs(c.close - c.open) / range;
+      // Emilim: hacimli ama fiyatı aşağı bırakmayan (üst yarıda kapanan) mumlar
+      if (clv > 0.15 && body < 0.6) absorbVol += vol * clv;
+      // Dağıtım baskısı: hacimli ama fiyatı yukarı taşımayan (alt yarıda kapanan) mumlar
+      if (clv < -0.15 && body < 0.6) distVol += vol * -clv;
+    }
+    hi = Math.max(hi, c.high);
+    lo = Math.min(lo, c.low);
+  }
+
+  if (totalVol <= 0) return null;
+
+  // OBV değişimi (yıllık pencere)
+  let obvDelta = 0;
+  for (let i = Math.max(1, start); i < daily.length; i++) {
+    const vol = daily[i].volume || 0;
+    if (daily[i].close > daily[i - 1].close) obvDelta += vol;
+    else if (daily[i].close < daily[i - 1].close) obvDelta -= vol;
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+  const clamp01 = (v) => clamp(v, 0, 1);
+
+  const moneyFlowRatio = mfvSum / totalVol; // -1 .. +1 (CMF benzeri)
+  const obvRatio = clamp(obvDelta / totalVol, -1, 1);
+  const posFlow = posMfv / totalVol;
+  const negFlow = negMfv / totalVol;
+  const upShare = upVol + downVol > 0 ? upVol / (upVol + downVol) : 0.5;
+  const absorption = absorbVol / totalVol;
+  const distributionPressure = distVol / totalVol;
+  const price = daily[daily.length - 1].close;
+  const rangePos = hi > lo ? (price - lo) / (hi - lo) : 0.5;
+
+  // Yıllık fiili dolaşım devir hızı (float yoksa tipik ~2.5 kat varsayılır)
+  const floatEstimated = !floatShares;
+  const turnover = floatShares ? totalVol / floatShares : 2.5;
+
+  // Yıllık emilim ve dağıtım verimi (0..1)
+  const absorbRate = clamp01(posFlow * 0.6 + absorption * 0.8);
+  const distributeRate = clamp01(negFlow * 0.6 + distributionPressure * 0.8);
+
+  // Doygunluk: devir hızı ve verim arttıkça fiili dolaşımda tutulan/dağıtılan pay artar
+  const baseHeld = 1 - Math.exp(-0.6 * turnover * absorbRate);
+  const baseDist = 1 - Math.exp(-0.4 * turnover * distributeRate);
+
+  // Yıllık pencere yönü: toplama mı dağıtma mı? (tüm yıllık mumlar üzerinden)
+  const recentFlow = moneyFlowRatio;
+  const recentObv = obvRatio;
+  const bias = clamp(recentFlow * 0.55 + recentObv * 0.45, -1, 1);
+  const score = Math.round(bias * 100);
+
+  let phase = 'NÖTR';
+  if (score >= 12) phase = 'TOPLAMA';
+  else if (score <= -12) phase = 'DAĞITMA';
+
+  // İki ayrı oran: elinde tuttuğu tahmini hisse oranı ve dağıtım oranı (fiili dolaşımın %'si)
+  let heldPct = Math.round(baseHeld * 100 * (1 + 0.45 * bias));
+  let distributionPct = Math.round(baseDist * 100 * (1 - 0.45 * bias));
+  heldPct = clamp(heldPct, 6, 78);
+  distributionPct = clamp(distributionPct, 5, 60);
+  const accumulatedPct = Math.round(bias * 100);
+
+  const agreement = Math.sign(recentFlow) === Math.sign(recentObv) ? 8 : 0;
+  const confidence = clamp(
+    Math.round(45 + Math.abs(bias) * 28 + Math.min(1, turnover / 6) * 20 + agreement - (floatEstimated ? 5 : 0)),
+    35,
+    95
+  );
+
+  const floatNote = floatEstimated ? ' (dolaşım verisi alınamadığı için tahmini devir hızıyla)' : '';
+  const summary =
+    phase === 'TOPLAMA'
+      ? `Son ${lookbackDays} günlük (${n} mum) veriye${floatNote} göre tahtacının elinde tuttuğu tahmini hisse oranı fiili dolaşımın %${heldPct}'i; dağıtım oranı %${distributionPct}. Yıllık veride alım baskısı var.`
+      : phase === 'DAĞITMA'
+        ? `Son ${lookbackDays} günlük (${n} mum) veriye${floatNote} göre tahtacının elinde tuttuğu tahmini hisse oranı fiili dolaşımın %${heldPct}'i; dağıtım oranı %${distributionPct}. Yıllık veride satış baskısı var.`
+        : `Son ${lookbackDays} günlük (${n} mum) veriye${floatNote} göre tahtacının elinde tuttuğu tahmini hisse oranı fiili dolaşımın %${heldPct}'i; dağıtım oranı %${distributionPct}. Yıllık veride yön belirsiz.`;
+
+  return {
+    phase,
+    score,
+    confidence,
+    accumulatedPct,
+    heldPct,
+    distributionPct,
+    lookback: n,
+    lookbackDays,
+    turnover: round(turnover, 2),
+    floatShares: floatShares || null,
+    floatEstimated,
+    moneyFlowRatio: round(moneyFlowRatio, 3),
+    obvRatio: round(obvRatio, 3),
+    upVolShare: round(upShare, 3),
+    absorption: round(absorption, 3),
+    distributionPressure: round(distributionPressure, 3),
+    rangePosition: round(rangePos, 3),
+    summary,
+  };
+}
+
 export function calculateAutoFibonacci(candles, lookback = 120, decimals = 2) {
   const slice = candles.slice(-Math.min(candles.length, lookback));
   if (slice.length < 10) return null;
@@ -1155,6 +1328,8 @@ export function runQuantitativeAIAnalysis(symbol, interval, candles) {
 
   const sr = calculateSupportResistance(candles);
   const fibonacci = calculateAutoFibonacci(candles, 120, decimals);
+  // Tahtacı her zaman yıllık günlük mumlarla hesaplanır; diğer periyotlarda route katmanı günlük veriyi ayrıca geçirir.
+  const tahtaci = interval === '1d' ? calculateTahtaciAccumulation(candles, { lookbackDays: 365 }) : null;
 
   // Özet Türkçe AI Yorumu
   const actionLabel =
@@ -1308,6 +1483,7 @@ export function runQuantitativeAIAnalysis(symbol, interval, candles) {
     supports: sr.supports,
     resistances: sr.resistances,
     fibonacci,
+    tahtaci,
     signals,
     summary,
     reasoning,

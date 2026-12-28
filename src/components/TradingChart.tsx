@@ -903,7 +903,7 @@ export default function TradingChart({
       {/* Ana grafik */}
       <div className="relative flex-1 min-h-[340px]">
         {/* OHLC Legend + Gösterge Kutusu (TradingView tarzı) */}
-        <div className="pointer-events-none absolute top-2.5 left-3 z-10 flex flex-col gap-1 max-w-[calc(100%-90px)]">
+        <div className="pointer-events-none absolute top-2.5 left-3 z-10 flex flex-col gap-1 max-w-[calc(100%-150px)] sm:max-w-[calc(100%-90px)]">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono bg-[#131722]/80 backdrop-blur-xs px-2.5 py-1 rounded border border-[#2a2e39]/60">
             <span className="font-sans font-semibold text-white text-xs whitespace-nowrap">
               {symbol}
@@ -1069,7 +1069,7 @@ export default function TradingChart({
 
       {/* Alt Osilatör Şeridi */}
       <div className="border-t border-[#2a2e39] h-[145px] shrink-0 flex flex-col">
-        <div className="flex items-center justify-between px-3 py-1 bg-[#0f131d] border-b border-[#2a2e39]/70 text-[11px]">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between px-3 py-1 bg-[#0f131d] border-b border-[#2a2e39]/70 text-[11px] gap-0.5">
           <div className="flex items-center gap-1 overflow-x-auto">
             {(
               [
@@ -1100,7 +1100,7 @@ export default function TradingChart({
               </button>
             ))}
           </div>
-          <div className="font-mono text-[10.5px] text-slate-300 tabular-nums whitespace-nowrap pl-2">
+          <div className="font-mono text-[10.5px] text-slate-300 tabular-nums whitespace-nowrap pl-0 sm:pl-2 overflow-x-auto">
             {oscillator === 'rsi' ? (
               <span>
                 RSI:{' '}

@@ -258,11 +258,11 @@ export default function App() {
   const isUp = (market?.meta.changePct ?? 0) >= 0;
 
   return (
-    <div className="min-h-screen lg:h-screen flex flex-col bg-[#0d1017] text-[#d1d4dc] lg:overflow-hidden">
+    <div className="min-h-screen lg:h-screen flex flex-col bg-[#0d1017] text-[#d1d4dc] lg:overflow-hidden overflow-x-hidden">
       {/* Üst Terminal Barı */}
       <header className="shrink-0 bg-[#131722] border-b border-[#2a2e39] px-3 py-2 flex flex-wrap items-center justify-between gap-2.5">
         {/* Sol: Logo + Arama */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 w-full sm:w-auto min-w-0">
           <div className="flex items-center gap-2 shrink-0">
             <div className="w-7 h-7 rounded-md bg-gradient-to-br from-[#2962ff] to-[#26a69a] flex items-center justify-center shadow">
               <CandlestickChart className="w-4 h-4 text-white" />
@@ -274,21 +274,21 @@ export default function App() {
           </div>
 
           {/* Sembol arama */}
-          <div ref={searchBoxRef} className="relative">
+          <div ref={searchBoxRef} className="relative flex-1 min-w-0 sm:flex-none">
             <form onSubmit={handleSearchSubmit} className="flex items-center">
-              <div className="relative">
+              <div className="relative w-full">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   onFocus={() => searchResults.length > 0 && setSearchOpen(true)}
-                  placeholder="ABD Hisse Ara (AAPL, PLTR, SPY...)"
-                  className="w-48 sm:w-64 bg-[#0f131d] border border-[#2a2e39] rounded-md pl-8 pr-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[#2962ff]"
+                  placeholder="Hisse Ara (AAPL, THYAO...)"
+                  className="w-full sm:w-64 bg-[#0f131d] border border-[#2a2e39] rounded-md pl-8 pr-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[#2962ff]"
                 />
               </div>
             </form>
             {searchOpen && searchResults.length > 0 && (
-              <div className="absolute left-0 top-full mt-1 w-72 bg-[#131722] border border-[#2a2e39] rounded-md shadow-xl z-50 overflow-hidden">
+              <div className="absolute left-0 top-full mt-1 w-72 max-w-[calc(100vw-1.5rem)] bg-[#131722] border border-[#2a2e39] rounded-md shadow-xl z-50 overflow-hidden">
                 {searchResults.map((q) => (
                   <button
                     key={q.symbol}
@@ -410,10 +410,10 @@ export default function App() {
         <ToggleChip active={showLinReg} onClick={() => setShowLinReg((v) => !v)} color="blue" label="Lineer Regresyon" />
       </div>
 
-      {/* Ana 3 Sütunlu TradingView Yerleşimi */}
-      <main className="flex-1 min-h-0 p-2.5 grid grid-cols-1 lg:grid-cols-[240px_1fr_345px] gap-2.5 overflow-y-auto lg:overflow-hidden">
+      {/* Ana 3 Sütunlu TradingView Yerleşimi (mobilde dikey yığın) */}
+      <main className="flex-1 min-h-0 p-2 sm:p-2.5 grid grid-cols-1 lg:grid-cols-[240px_1fr_345px] gap-2.5 overflow-y-auto lg:overflow-hidden">
         {/* Sol: Watchlist & AI Tarayıcı */}
-        <div className="min-h-[300px] lg:min-h-0 lg:h-full overflow-hidden">
+        <div className="order-3 lg:order-none h-[340px] lg:h-full overflow-hidden">
           <WatchlistPanel
             items={watchlist}
             activeSymbol={symbol}
@@ -431,7 +431,7 @@ export default function App() {
         </div>
 
         {/* Orta: TradingView Lightweight Charts */}
-        <div className="min-h-[500px] lg:min-h-0 lg:h-full overflow-hidden">
+        <div className="order-1 lg:order-none h-[500px] sm:h-[560px] lg:h-full overflow-hidden">
           {errorMarket && !market ? (
             <div className="h-full bg-[#131722] border border-[#2a2e39] rounded-lg flex flex-col items-center justify-center p-6 text-center">
               <p className="text-sm text-[#ef5350] font-medium mb-2">{errorMarket}</p>
@@ -475,8 +475,8 @@ export default function App() {
                 onToggleIndicator={toggleIndicator}
               />
               {/* Grafik üstü kutu: açık sembolü Listem'e ekle / Listem'den çıkar */}
-              <div className="absolute top-2 right-[84px] z-20 flex items-center gap-1.5 bg-[#131722]/90 backdrop-blur border border-[#2a2e39] rounded-md pl-2 pr-1 py-1 shadow-lg">
-                <span className="text-[10px] font-mono font-semibold text-slate-200 max-w-[90px] truncate">
+              <div className="absolute top-2 right-2 lg:right-[84px] z-20 flex items-center gap-1.5 bg-[#131722]/90 backdrop-blur border border-[#2a2e39] rounded-md pl-2 pr-1 py-1 shadow-lg">
+                <span className="hidden sm:inline text-[10px] font-mono font-semibold text-slate-200 max-w-[90px] truncate">
                   {market.symbol}
                 </span>
                 {customSymbols.has(market.symbol) ? (
@@ -511,7 +511,7 @@ export default function App() {
                       title="Listem'den çıkar"
                       className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#ef5350]/15 hover:bg-[#ef5350]/30 border border-[#ef5350]/50 disabled:opacity-60 text-[10px] font-semibold text-[#ef5350] transition cursor-pointer"
                     >
-                      <X className="w-3 h-3" /> Listemden Çıkar
+                      <X className="w-3 h-3" /> <span className="hidden sm:inline">Listemden </span>Çıkar
                     </button>
                   </>
                 ) : (
@@ -540,7 +540,7 @@ export default function App() {
                     title="Listem'e ekle"
                     className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#2962ff] hover:bg-[#1f52d6] disabled:opacity-60 text-[10px] font-semibold text-white transition cursor-pointer"
                   >
-                    <Plus className="w-3 h-3" /> Listeye Ekle
+                    <Plus className="w-3 h-3" /> <span className="hidden sm:inline">Listeye </span>Ekle
                   </button>
                 )}
               </div>
@@ -549,7 +549,7 @@ export default function App() {
         </div>
 
         {/* Sağ: AI Pozisyon Tahmin & Analiz Paneli */}
-        <div className="min-h-[420px] lg:min-h-0 lg:h-full overflow-hidden">
+        <div className="order-2 lg:order-none lg:h-full overflow-hidden">
           {market ? (
             <AIAnalysisPanel
               analysis={market.analysis}
