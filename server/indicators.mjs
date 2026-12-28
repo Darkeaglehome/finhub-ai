@@ -628,15 +628,15 @@ export function calculateOBV(candles) {
  * Auto Fibonacci: son N mumdaki belirgin dip-zirve arasına otomatik düzeltme seviyeleri.
  */
 /**
- * Tahtacı (büyük oyuncu) toplama/dağıtma tahmini — YILLIK veri üzerinden.
- * - Pencere: son 365 günlük günlük mumlar (~252 işlem günü).
+ * Tahtacı (büyük oyuncu) toplama/dağıtma tahmini — 5 YILLIK veri üzerinden.
+ * - Pencere: son 1825 günlük günlük mumlar (5 yıl; veri kısaysa mevcut tüm mumlar).
  * - Elinde tuttuğu tahmini hisse oranı (heldPct) ve dağıtım oranı (distributionPct),
  *   fiili dolaşımdaki pay sayısına (floatShares) oranlanır.
  * - Yıllık fiili dolaşım devir hızı (turnover) ve emilim/dağıtım baskısı arttıkça oran doygunluğa ulaşır.
  */
 export function calculateTahtaciAccumulation(candles, options = {}) {
   const opts = typeof options === 'number' ? { lookbackBars: options } : options || {};
-  const lookbackDays = opts.lookbackDays ?? 365;
+  const lookbackDays = opts.lookbackDays ?? 1825;
   const floatShares = Number.isFinite(opts.floatShares) && opts.floatShares > 0 ? opts.floatShares : null;
 
   if (!candles || candles.length < 10) return null;
@@ -659,7 +659,8 @@ export function calculateTahtaciAccumulation(candles, options = {}) {
   const daily = Array.from(byDay.values()).sort((a, b) => a.time - b.time);
   if (daily.length < 10) return null;
 
-  // Son 1 yıllık mum sayısı: son mumdan geriye 365 gün içindeki günlük mum adedi
+  // Son 5 yıllık mum sayısı: son mumdan geriye 1825 gün içindeki günlük mum adedi
+  // (hisse 5 yıldan gençse mevcut tüm geçmiş kullanılır)
   const lastTime = daily[daily.length - 1].time;
   const cutoff = lastTime - lookbackDays * 86400;
   let yearStart = daily.findIndex((c) => c.time >= cutoff);
@@ -669,7 +670,7 @@ export function calculateTahtaciAccumulation(candles, options = {}) {
     yearStart = Math.max(0, daily.length - 10);
     annualCount = daily.length - yearStart;
   }
-  // Pencere: son 1 yıllık mum sayısı kadar son mum (lookbackBars verilirse o kadar)
+  // Pencere: son 5 yıllık mum sayısı kadar son mum (lookbackBars verilirse o kadar)
   const bars = Number.isFinite(opts.lookbackBars) && opts.lookbackBars > 0
     ? Math.min(daily.length, Math.floor(opts.lookbackBars))
     : annualCount;
@@ -738,9 +739,10 @@ export function calculateTahtaciAccumulation(candles, options = {}) {
   const price = daily[daily.length - 1].close;
   const rangePos = hi > lo ? (price - lo) / (hi - lo) : 0.5;
 
-  // Yıllık fiili dolaşım devir hızı (float yoksa tipik ~2.5 kat varsayılır)
+  // Yıllık fiili dolaşım devir hızı (pencere spanına göre yıllıklandırılır; float yoksa ~2.5 kat varsayılır)
   const floatEstimated = !floatShares;
-  const turnover = floatShares ? totalVol / floatShares : 2.5;
+  const spanYears = Math.max(0.25, (daily[daily.length - 1].time - daily[start].time) / (365.25 * 86400));
+  const turnover = floatShares ? totalVol / floatShares / spanYears : 2.5;
 
   // İşlem canlılığı (0..1): yıllık devir hızı yükseldikçe artar, aşırı doygunluğa ulaşmaz
   const activity = floatEstimated ? 0.6 : clamp01(turnover / (turnover + 3));
@@ -782,12 +784,13 @@ export function calculateTahtaciAccumulation(candles, options = {}) {
 
   const floatNote = floatEstimated ? ' (dolaşım verisi alınamadığı için tahmini devir hızıyla)' : '';
   const dominanceNote = `Hakimiyet: ${dominance} (elinde tutulan oran %${heldPct}).`;
+  const windowNote = `Son ${Math.round(lookbackDays / 365)} yıllık (${n} mum) veriye${floatNote}`;
   const summary =
     phase === 'TOPLAMA'
-      ? `Son ${lookbackDays} günlük (${n} mum) veriye${floatNote} göre tahtacının elinde tuttuğu tahmini hisse oranı fiili dolaşımın %${heldPct}'i; dağıtım oranı %${distributionPct}. ${dominanceNote} Yıllık veride alım baskısı var.`
+      ? `${windowNote} göre tahtacının elinde tuttuğu tahmini hisse oranı fiili dolaşımın %${heldPct}'i; dağıtım oranı %${distributionPct}. ${dominanceNote} Dönem verisinde alım baskısı var.`
       : phase === 'DAĞITMA'
-        ? `Son ${lookbackDays} günlük (${n} mum) veriye${floatNote} göre tahtacının elinde tuttuğu tahmini hisse oranı fiili dolaşımın %${heldPct}'i; dağıtım oranı %${distributionPct}. ${dominanceNote} Yıllık veride satış baskısı var.`
-        : `Son ${lookbackDays} günlük (${n} mum) veriye${floatNote} göre tahtacının elinde tuttuğu tahmini hisse oranı fiili dolaşımın %${heldPct}'i; dağıtım oranı %${distributionPct}. ${dominanceNote} Yıllık veride yön belirsiz.`;
+        ? `${windowNote} göre tahtacının elinde tuttuğu tahmini hisse oranı fiili dolaşımın %${heldPct}'i; dağıtım oranı %${distributionPct}. ${dominanceNote} Dönem verisinde satış baskısı var.`
+        : `${windowNote} göre tahtacının elinde tuttuğu tahmini hisse oranı fiili dolaşımın %${heldPct}'i; dağıtım oranı %${distributionPct}. ${dominanceNote} Dönem verisinde yön belirsiz.`;
 
   return {
     phase,
@@ -1343,7 +1346,7 @@ export function runQuantitativeAIAnalysis(symbol, interval, candles) {
   const sr = calculateSupportResistance(candles);
   const fibonacci = calculateAutoFibonacci(candles, 120, decimals);
   // Tahtacı her zaman yıllık günlük mumlarla hesaplanır; diğer periyotlarda route katmanı günlük veriyi ayrıca geçirir.
-  const tahtaci = interval === '1d' ? calculateTahtaciAccumulation(candles, { lookbackDays: 365 }) : null;
+  const tahtaci = interval === '1d' ? calculateTahtaciAccumulation(candles, { lookbackDays: 1825 }) : null;
 
   // Özet Türkçe AI Yorumu
   const actionLabel =

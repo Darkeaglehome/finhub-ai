@@ -254,9 +254,9 @@ export default function AIAnalysisPanel({
               </div>
             </div>
 
-            <div className="flex justify-between items-center text-[9px] font-mono text-slate-500 mt-1.5">
+            <div className="flex flex-wrap justify-between items-center gap-x-2 gap-y-0.5 text-[9px] font-mono text-slate-500 mt-1.5">
               <span>
-                Son 1 yıl · {tahtaci.lookback} mum
+                Son {Math.max(1, Math.round((tahtaci.lookbackDays ?? 365) / 365))} yıl · {tahtaci.lookback} mum
                 {tahtaci.dominance ? ` · Hakimiyet ${tahtaci.dominance}` : ''}
               </span>
               <span>
@@ -320,7 +320,7 @@ export default function AIAnalysisPanel({
 
             <p className="mt-2 text-[10.5px] leading-relaxed text-slate-300">{tahtaci.summary}</p>
             <p className="mt-1.5 text-[9px] text-slate-500 leading-snug">
-              Tahmin son 1 yıllık günlük fiyat ve hacim verisi ile fiili dolaşımdaki pay sayısı kullanılarak hesaplanır
+              Tahmin son 5 yıla kadarki mevcut günlük fiyat ve hacim verisi ile fiili dolaşımdaki pay sayısı kullanılarak hesaplanır
               {tahtaci.floatEstimated ? ' (dolaşım verisi alınamadı, yaklaşık devir hızı kullanıldı)' : ''}; gerçek takas
               verisi değildir.
             </p>

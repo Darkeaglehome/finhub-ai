@@ -181,8 +181,11 @@ function aggregateCandles(candles, factor) {
   return out;
 }
 
-async function fetchYahooCandles(symbol, interval, sinceTimestampSec = null) {
-  const cfg = INTERVAL_CONFIG[interval] || INTERVAL_CONFIG['1d'];
+async function fetchYahooCandles(symbol, interval, sinceTimestampSec = null, overrides = null) {
+  const cfg = {
+    ...(INTERVAL_CONFIG[interval] || INTERVAL_CONFIG['1d']),
+    ...(overrides || {}),
+  };
   const hosts = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'];
   const nowSec = Math.floor(Date.now() / 1000);
   const queryParams = sinceTimestampSec
@@ -390,6 +393,42 @@ async function getMarketData(symbolRaw, intervalRaw, forceRefresh = false) {
     }
   }
 
+// Tahtacı hesabı için 5 yıllık günlük mumlar; 5 yıl yoksa mevcut tüm geçmişi döndürür
+const TAHTACI_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const tahtaciMemCache = new Map();
+async function fetchTahtaciDailyCandles(symbol) {
+  const cached = tahtaciMemCache.get(symbol);
+  if (cached && Date.now() - cached.ts < TAHTACI_CACHE_TTL_MS) return cached.candles;
+  const stored = await loadStoredSeries(symbol, '1d5y');
+  if (
+    stored &&
+    stored.candles?.length >= 10 &&
+    Date.now() - (stored.updatedAtMs || 0) < TAHTACI_CACHE_TTL_MS
+  ) {
+    const candles = collapseDailyCandles(stored.candles);
+    tahtaciMemCache.set(symbol, { ts: stored.updatedAtMs || Date.now(), candles });
+    return candles;
+  }
+  try {
+    const fresh = await fetchYahooCandles(symbol, '1d', null, { yahooRange: '5y', bars: 1400 });
+    const candles = collapseDailyCandles(fresh.candles);
+    await saveStoredSeries(symbol, '1d5y', {
+      symbol,
+      interval: '1d5y',
+      source: 'yahoo-live',
+      meta: fresh.meta,
+      candles,
+      updatedAtMs: Date.now(),
+      updatedAt: new Date().toISOString(),
+    });
+    tahtaciMemCache.set(symbol, { ts: Date.now(), candles });
+    return candles;
+  } catch {
+    if (stored?.candles?.length) return collapseDailyCandles(stored.candles);
+    return null;
+  }
+}
+
 function computePerformance(candles) {
   const empty = { daily: null, monthly: null, threeMonth: null, sixMonth: null, yearly: null };
   if (!candles || candles.length < 2) return empty;
@@ -433,19 +472,28 @@ function computePerformance(candles) {
 
   const analysis = runQuantitativeAIAnalysis(symbol, interval, data.candles);
   const performance = computePerformance(data.candles);
-  // Tahtacı tahmini her zaman yıllık günlük mumlarla ve fiili dolaşım (float) ile hesaplanır
+  // Tahtacı tahmini 5 yıllık günlük mumlarla (yoksa mevcut tüm geçmişle) hesaplanır
   try {
-    let dailyCandles = data.candles;
-    if (interval !== '1d') {
-      try {
-        const daily = await getMarketData(symbol, '1d', false);
-        if (daily?.candles?.length >= 10) dailyCandles = daily.candles;
-      } catch {
-        // günlük veri alınamazsa mevcut mumlarla yıllık pencere denenir
+    let dailyCandles = null;
+    try {
+      dailyCandles = await fetchTahtaciDailyCandles(symbol);
+    } catch {
+      // 5 yıllık veri alınamazsa mevcut günlük mumlar kullanılır
+    }
+    if (!dailyCandles || dailyCandles.length < 10) {
+      let fallbackDaily = interval === '1d' ? data.candles : null;
+      if (!fallbackDaily) {
+        try {
+          const daily = await getMarketData(symbol, '1d', false);
+          if (daily?.candles?.length >= 10) fallbackDaily = daily.candles;
+        } catch {
+          // günlük veri alınamazsa mevcut mumlarla denenir
+        }
       }
+      dailyCandles = fallbackDaily || data.candles;
     }
     const floatShares = await getFloatShares(symbol);
-    analysis.tahtaci = calculateTahtaciAccumulation(dailyCandles, { lookbackDays: 365, floatShares });
+    analysis.tahtaci = calculateTahtaciAccumulation(dailyCandles, { lookbackDays: 1825, floatShares });
   } catch {
     // tahtacı tahmini alınamazsa analiz yine de döner
   }
