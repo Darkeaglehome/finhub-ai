@@ -248,7 +248,7 @@ async function fetchYahooCandles(symbol, interval, sinceTimestampSec = null, ove
       return {
         candles: sinceTimestampSec ? candles : candles.slice(-cfg.bars),
         meta: {
-          currency: meta.currency || 'USD',
+          currency: meta.currency || (symbol.toUpperCase().endsWith('.IS') ? 'TRY' : 'USD'),
           exchangeName: meta.exchangeName || meta.fullExchangeName || 'US',
           shortName: meta.shortName || meta.longName || symbol,
           regularMarketPrice: meta.regularMarketPrice ?? candles[candles.length - 1]?.close,
@@ -419,7 +419,7 @@ async function getMarketData(symbolRaw, intervalRaw, forceRefresh = false) {
       data = {
         candles: fallbackCandles,
         meta: stored?.meta || {
-          currency: 'USD',
+          currency: symbol.endsWith('.IS') ? 'TRY' : 'USD',
           exchangeName: 'US-SIM',
           shortName: known ? known.name : `${symbol} (Simülasyon)`,
           regularMarketPrice: fallbackCandles[fallbackCandles.length - 1].close,

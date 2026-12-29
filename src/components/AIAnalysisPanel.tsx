@@ -14,12 +14,14 @@ import {
   Radar,
 } from 'lucide-react';
 import type { AnalysisData, PerformanceData } from '../types';
+import { getCurrencySymbol } from '../currency';
 
 interface AIAnalysisPanelProps {
   analysis: AnalysisData;
   symbol: string;
   interval: string;
   performance?: PerformanceData | null;
+  currency?: string;
 }
 
 export default function AIAnalysisPanel({
@@ -27,7 +29,9 @@ export default function AIAnalysisPanel({
   symbol,
   interval,
   performance,
+  currency,
 }: AIAnalysisPanelProps) {
+  const cur = getCurrencySymbol(symbol, currency);
   const [accountSize, setAccountSize] = useState(10000);
   const [riskPct, setRiskPct] = useState(1.5);
   const [showKeyBox, setShowKeyBox] = useState(false);
@@ -176,26 +180,26 @@ export default function AIAnalysisPanel({
           <div className="grid grid-cols-2 gap-2 font-mono text-xs tabular-nums">
             <div className="bg-[#131722] rounded p-2 border border-[#2a2e39]/70">
               <div className="text-[10px] text-slate-400 font-sans">Giriş Fiyatı</div>
-              <div className="text-white font-semibold mt-0.5">${analysis.plan.entry.toFixed(2)}</div>
+              <div className="text-white font-semibold mt-0.5">{cur}{analysis.plan.entry.toFixed(2)}</div>
             </div>
             <div className="bg-[#131722] rounded p-2 border border-[#ef5350]/35">
               <div className="text-[10px] text-[#ef5350] font-sans">Stop-Loss</div>
               <div className="text-[#ef5350] font-semibold mt-0.5">
-                ${analysis.plan.stopLoss.toFixed(2)}{' '}
+                {cur}{analysis.plan.stopLoss.toFixed(2)}{' '}
                 <span className="text-[10px] opacity-80">(-%{analysis.plan.stopPct})</span>
               </div>
             </div>
             <div className="bg-[#131722] rounded p-2 border border-[#26a69a]/35">
               <div className="text-[10px] text-[#26a69a] font-sans">Hedef 1 (TP1)</div>
               <div className="text-[#26a69a] font-semibold mt-0.5">
-                ${analysis.plan.tp1.toFixed(2)}{' '}
+                {cur}{analysis.plan.tp1.toFixed(2)}{' '}
                 <span className="text-[10px] opacity-80">(+%{analysis.plan.tp1Pct})</span>
               </div>
             </div>
             <div className="bg-[#131722] rounded p-2 border border-[#10b981]/35">
               <div className="text-[10px] text-[#10b981] font-sans">Hedef 2 (TP2)</div>
               <div className="text-[#10b981] font-semibold mt-0.5">
-                ${analysis.plan.tp2.toFixed(2)}{' '}
+                {cur}{analysis.plan.tp2.toFixed(2)}{' '}
                 <span className="text-[10px] opacity-80">(+%{analysis.plan.tp2Pct})</span>
               </div>
             </div>
@@ -367,7 +371,7 @@ export default function AIAnalysisPanel({
           </div>
           <div className="grid grid-cols-2 gap-2">
             <label className="text-[10px] text-slate-400">
-              Sermaye ($)
+              Sermaye ({cur})
               <input
                 type="number"
                 min={100}
@@ -396,12 +400,12 @@ export default function AIAnalysisPanel({
               <div className="text-white font-semibold">{shares}</div>
             </div>
             <div>
-              <div className="text-[9px] font-sans text-slate-400">Pozisyon ($)</div>
-              <div className="text-slate-200 font-semibold">${posValue.toLocaleString('en-US', { maximumFractionDigits: 0 })}</div>
+              <div className="text-[9px] font-sans text-slate-400">Pozisyon ({cur})</div>
+              <div className="text-slate-200 font-semibold">{cur}{posValue.toLocaleString('en-US', { maximumFractionDigits: 0 })}</div>
             </div>
             <div>
-              <div className="text-[9px] font-sans text-slate-400">Maks Risk ($)</div>
-              <div className="text-[#ef5350] font-semibold">${riskUsd.toFixed(0)}</div>
+              <div className="text-[9px] font-sans text-slate-400">Maks Risk ({cur})</div>
+              <div className="text-[#ef5350] font-semibold">{cur}{riskUsd.toFixed(0)}</div>
             </div>
           </div>
         </div>
@@ -497,7 +501,7 @@ export default function AIAnalysisPanel({
                 analysis.supports.map((s, i) => (
                   <div key={i} className="flex justify-between py-0.5 border-b border-[#2a2e39]/40">
                     <span className="text-slate-300">S{i + 1}</span>
-                    <span className="text-[#26a69a]">${s.price.toFixed(2)}</span>
+                    <span className="text-[#26a69a]">{cur}{s.price.toFixed(2)}</span>
                   </div>
                 ))
               ) : (
@@ -510,7 +514,7 @@ export default function AIAnalysisPanel({
                 analysis.resistances.map((r, i) => (
                   <div key={i} className="flex justify-between py-0.5 border-b border-[#2a2e39]/40">
                     <span className="text-slate-300">R{i + 1}</span>
-                    <span className="text-[#ef5350]">${r.price.toFixed(2)}</span>
+                    <span className="text-[#ef5350]">{cur}{r.price.toFixed(2)}</span>
                   </div>
                 ))
               ) : (

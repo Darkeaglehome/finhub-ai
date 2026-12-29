@@ -14,6 +14,7 @@ import {
 import TradingChart from './components/TradingChart';
 import WatchlistPanel from './components/WatchlistPanel';
 import AIAnalysisPanel from './components/AIAnalysisPanel';
+import { getCurrencySymbol } from './currency';
 import type {
   IntervalKey,
   MarketResponse,
@@ -325,7 +326,10 @@ export default function App() {
               </div>
             </div>
             <div className="flex items-baseline gap-2 font-mono tabular-nums">
-              <span className="text-sm font-bold text-white">${market.meta.price.toFixed(2)}</span>
+              <span className="text-sm font-bold text-white">
+                {getCurrencySymbol(market.symbol, market.meta.currency)}
+                {market.meta.price.toFixed(2)}
+              </span>
               <span
                 className={`text-xs font-semibold ${isUp ? 'text-[#26a69a]' : 'text-[#ef5350]'}`}
               >
@@ -556,6 +560,7 @@ export default function App() {
               symbol={market.symbol}
               interval={market.interval}
               performance={market.performance}
+              currency={market.meta.currency}
             />
           ) : (
             <div className="h-full bg-[#131722] border border-[#2a2e39] rounded-lg animate-pulse" />

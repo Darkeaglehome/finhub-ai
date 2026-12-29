@@ -19,6 +19,7 @@ import type {
   WatchlistGroup,
   WatchlistItem,
 } from '../types';
+import { getCurrencySymbol } from '../currency';
 
 interface WatchlistPanelProps {
   items: WatchlistItem[];
@@ -434,6 +435,7 @@ export default function WatchlistPanel({
                 ) : (
                   surgeItems.map((it) => {
                     const up = it.direction === 'LONG';
+                    const cur = it.market === 'BIST' ? '₺' : '$';
                     return (
                       <button
                         key={it.symbol}
@@ -473,7 +475,7 @@ export default function WatchlistPanel({
                           </div>
                           <div className="text-right shrink-0 font-mono tabular-nums">
                             <div className="text-xs font-medium text-slate-100">
-                              ${it.price.toFixed(2)}
+                              {cur}{it.price.toFixed(2)}
                             </div>
                             <div
                               className={`text-[10px] font-medium ${
@@ -505,16 +507,16 @@ export default function WatchlistPanel({
                           <div className="bg-[#0f131d] rounded px-1.5 py-1 border border-[#2a2e39]">
                             <div className="text-[8px] font-sans text-slate-500">Hedef Tahmini</div>
                             <div className={up ? 'text-[#26a69a] font-semibold' : 'text-[#ef5350] font-semibold'}>
-                              ${it.targetPrice.toFixed(2)} ({up ? '+' : ''}
+                              {cur}{it.targetPrice.toFixed(2)} ({up ? '+' : ''}
                               {it.projectedMovePct.toFixed(1)}%)
                             </div>
                           </div>
                         </div>
                         <div className="mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[9px] font-mono text-slate-400 tabular-nums">
-                          <span>Giriş ${it.entry.toFixed(2)}</span>
-                          <span className="text-[#ef5350]">Stop ${it.stopLoss.toFixed(2)}</span>
-                          <span className="text-[#26a69a]">TP1 ${it.tp1.toFixed(2)}</span>
-                          <span className="text-[#26a69a]">TP2 ${it.tp2.toFixed(2)}</span>
+                          <span>Giriş {cur}{it.entry.toFixed(2)}</span>
+                          <span className="text-[#ef5350]">Stop {cur}{it.stopLoss.toFixed(2)}</span>
+                          <span className="text-[#26a69a]">TP1 {cur}{it.tp1.toFixed(2)}</span>
+                          <span className="text-[#26a69a]">TP2 {cur}{it.tp2.toFixed(2)}</span>
                           <span>Momentum {it.momentumPct >= 0 ? '+' : ''}{it.momentumPct.toFixed(1)}%</span>
                           <span>AI %{it.confidence}</span>
                         </div>
@@ -589,7 +591,7 @@ export default function WatchlistPanel({
                         ) : (
                         <div className="text-right font-mono tabular-nums">
                           <div className="text-xs font-medium text-slate-100">
-                            ${item.price.toFixed(2)}
+                            {getCurrencySymbol(item.symbol)}{item.price.toFixed(2)}
                           </div>
                           <div
                             className={`text-[10px] font-medium ${
