@@ -10,6 +10,9 @@ import {
   Plus,
   Check,
   X,
+  Sparkles,
+  ListFilter,
+  Download,
 } from 'lucide-react';
 import TradingChart from './components/TradingChart';
 import WatchlistPanel from './components/WatchlistPanel';
@@ -99,6 +102,21 @@ export default function App() {
   const [showSuperTrend, setShowSuperTrend] = usePersistedState('as.showSuperTrend', true);
   const [showLinReg, setShowLinReg] = usePersistedState('as.showLinReg', true);
   const [oscillator, setOscillator] = usePersistedState<OscillatorKey>('as.oscillator', 'rsi');
+  const [mobileTab, setMobileTab] = useState<'chart' | 'ai' | 'watchlist'>('chart');
+  const [installPrompt, setInstallPrompt] = useState<
+    (Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }) | null
+  >(null);
+
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(
+        e as Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
+      );
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+  }, []);
 
   // Canlı Yahoo arama
   const [searchQuery, setSearchQuery] = useState('');
@@ -343,6 +361,20 @@ export default function App() {
 
         {/* Sağ: Zaman Dilimi + Veri Kaynağı + Artımlı Yenile */}
         <div className="flex items-center gap-2 flex-wrap">
+          {installPrompt && (
+            <button
+              onClick={async () => {
+                await installPrompt.prompt();
+                await installPrompt.userChoice;
+                setInstallPrompt(null);
+              }}
+              className="flex items-center gap-1 px-2 py-1 rounded-md bg-[#26a69a]/20 hover:bg-[#26a69a]/30 border border-[#26a69a]/50 text-[#26a69a] text-[10px] font-semibold transition cursor-pointer"
+              title="Telefon veya masaüstüne uygulama olarak kur"
+            >
+              <Download className="w-3 h-3" />
+              <span>Kur</span>
+            </button>
+          )}
           <div className="flex items-center bg-[#0f131d] border border-[#2a2e39] rounded-md p-0.5">
             {INTERVALS.map((iv) => (
               <button
@@ -414,10 +446,14 @@ export default function App() {
         <ToggleChip active={showLinReg} onClick={() => setShowLinReg((v) => !v)} color="blue" label="Lineer Regresyon" />
       </div>
 
-      {/* Ana 3 Sütunlu TradingView Yerleşimi (mobilde dikey yığın) */}
-      <main className="flex-1 min-h-0 p-2 sm:p-2.5 grid grid-cols-1 lg:grid-cols-[240px_1fr_345px] gap-2.5 overflow-y-auto lg:overflow-hidden">
+      {/* Ana 3 Sütunlu TradingView Yerleşimi (mobilde alt tab bar ile tam ekran sekmeler) */}
+      <main className="flex-1 min-h-0 p-2 sm:p-2.5 grid grid-cols-1 lg:grid-cols-[240px_1fr_345px] gap-2.5 overflow-hidden">
         {/* Sol: Watchlist & AI Tarayıcı */}
-        <div className="order-3 lg:order-none h-[340px] lg:h-full overflow-hidden">
+        <div
+          className={`${
+            mobileTab === 'watchlist' ? 'block' : 'hidden'
+          } lg:block h-full overflow-hidden`}
+        >
           <WatchlistPanel
             items={watchlist}
             activeSymbol={symbol}
@@ -429,13 +465,20 @@ export default function App() {
                 setWatchlistGroup(g);
               }
             }}
-            onSelect={(sym) => setSymbol(sym)}
+            onSelect={(sym) => {
+              setSymbol(sym);
+              setMobileTab('chart');
+            }}
             onRefresh={() => fetchWatchlist(interval, watchlistGroup)}
           />
         </div>
 
         {/* Orta: TradingView Lightweight Charts */}
-        <div className="order-1 lg:order-none h-[500px] sm:h-[560px] lg:h-full overflow-hidden">
+        <div
+          className={`${
+            mobileTab === 'chart' ? 'block' : 'hidden'
+          } lg:block h-full min-h-[420px] overflow-hidden`}
+        >
           {errorMarket && !market ? (
             <div className="h-full bg-[#131722] border border-[#2a2e39] rounded-lg flex flex-col items-center justify-center p-6 text-center">
               <p className="text-sm text-[#ef5350] font-medium mb-2">{errorMarket}</p>
@@ -553,7 +596,11 @@ export default function App() {
         </div>
 
         {/* Sağ: AI Pozisyon Tahmin & Analiz Paneli */}
-        <div className="order-2 lg:order-none lg:h-full overflow-hidden">
+        <div
+          className={`${
+            mobileTab === 'ai' ? 'block' : 'hidden'
+          } lg:block h-full overflow-hidden`}
+        >
           {market ? (
             <AIAnalysisPanel
               analysis={market.analysis}
@@ -567,6 +614,37 @@ export default function App() {
           )}
         </div>
       </main>
+
+      {/* Mobil Alt Tab Bar (iOS & Android PWA Native His) */}
+      <nav className="lg:hidden shrink-0 bg-[#131722] border-t border-[#2a2e39] grid grid-cols-3 pb-[env(safe-area-inset-bottom)]">
+        <button
+          onClick={() => setMobileTab('chart')}
+          className={`flex flex-col items-center justify-center py-2 text-[10px] font-medium transition cursor-pointer ${
+            mobileTab === 'chart' ? 'text-[#2962ff]' : 'text-slate-400'
+          }`}
+        >
+          <CandlestickChart className="w-4 h-4 mb-0.5" />
+          Grafik
+        </button>
+        <button
+          onClick={() => setMobileTab('ai')}
+          className={`flex flex-col items-center justify-center py-2 text-[10px] font-medium transition cursor-pointer ${
+            mobileTab === 'ai' ? 'text-[#2962ff]' : 'text-slate-400'
+          }`}
+        >
+          <Sparkles className="w-4 h-4 mb-0.5" />
+          AI Tahmin
+        </button>
+        <button
+          onClick={() => setMobileTab('watchlist')}
+          className={`flex flex-col items-center justify-center py-2 text-[10px] font-medium transition cursor-pointer ${
+            mobileTab === 'watchlist' ? 'text-[#2962ff]' : 'text-slate-400'
+          }`}
+        >
+          <ListFilter className="w-4 h-4 mb-0.5" />
+          Piyasa
+        </button>
+      </nav>
     </div>
   );
 }
