@@ -1,0 +1,148 @@
+//@version=5
+indicator(
+"BIST 100 EMA Pro v2 - Erken Satýþ Önleyici (PhillipCapital)"
+, shorttitle="EMA Pro v2 PC", overlay=true)
+
+// ===================== EMA & TREND AYARLARI =====================
+fastLen       = input.int(9, "Hýzlý EMA Periyodu", minval=2, group="EMA Ayarlarý")
+midLen        = input.int(21, "Orta EMA Periyodu", minval=3, group="EMA Ayarlarý")
+trendLen      = input.int(50, "Ana Trend EMA Periyodu", minval=5, group="EMA Ayarlarý")
+useTrendFilt  = input.bool(true, "AL Ýçin Fiyat > EMA 50 Þartý", group="EMA Ayarlarý")
+
+// ===================== ERKEN SATIÞ ÖNLEYÝCÝ ÇIKIÞ =====================
+exitMode      = input.string("EMA 21 < EMA 50", "Çýkýþ Sinyali Modu", options=["EMA 21 < EMA 50", "Fiyat < EMA 50", "Sadece Ýz Süren Stop"], group="Erken Satýþ Önleyici")
+minHoldBars   = input.int(8, "Minimum Bekleme (Mum Sayýsý - Sadece Stop Aktif)", minval=0, group="Erken Satýþ Önleyici")
+
+// ===================== HACÝM AYARLARI =====================
+useVolFilter  = input.bool(true, "AL Ýþlemlerinde Hacim Filtresi (RVol)", group="Hacim Ayarlarý")
+volLen        = input.int(20, "Hacim Ortalamasý Periyodu", minval=2, group="Hacim Ayarlarý")
+minVolRatio   = input.float(0.8, "Minimum Hacim Çarpaný (RVol >=)", minval=0.1, step=0.1, group="Hacim Ayarlarý")
+useVwmaFilter = input.bool(true, "Fiyat > VWMA (Hacim Aðýrlýklý Ort.) Onayý", group="Hacim Ayarlarý")
+vwmaLen       = input.int(20, "VWMA Periyodu", minval=2, group="Hacim Ayarlarý")
+
+// ===================== GENÝÞLETÝLMÝÞ ÝZ SÜREN STOP =====================
+initSlPct     = input.float(4.0, "Baþlangýç Stop-Loss (%)", minval=0.5, step=0.1, group="Ýz Süren Stop & Risk")
+beTrigPct     = input.float(3.0, "Baþabaþ (BE) Kilit Tetik Kârý (%)", minval=0.5, step=0.1, group="Ýz Süren Stop & Risk")
+beOffsetPct   = input.float(0.30, "Baþabaþ Makas/Kâr Payý (%)", minval=0.0, step=0.05, group="Ýz Süren Stop & Risk")
+trailTrigPct  = input.float(4.5, "Ýz Süren Stop Baþlama Kârý (%)", minval=0.5, step=0.1, group="Ýz Süren Stop & Risk")
+trailStepPct  = input.float(2.8, "Zirveden Geri Çekilme Stop Payý (%)", minval=0.5, step=0.1, group="Ýz Süren Stop & Risk")
+instantStop   = input.bool(true, "Stop / Kâr Kilidi Anlýk Tetiklensin (Kapanýþ Bekleme)", group="Ýz Süren Stop & Risk")
+confirmBar    = input.bool(true, "AL ve Normal SAT Mum Kapanýþýnda Olsun (Repaint Önleme)", group="Ýz Süren Stop & Risk")
+
+// ===================== HESAPLAMALAR =====================
+emaFast = ta.ema(close, fastLen)
+emaMid  = ta.ema(close, midLen)
+emaSlow = ta.ema(close, trendLen)
+
+volSma   = ta.sma(volume, volLen)
+volRatio = volume > 0 and not na(volSma) and volSma > 0 ? (volume / volSma) : 1.0
+volOk    = useVolFilter ? (volRatio >= minVolRatio) : true
+
+vwmaVal  = ta.vwma(close, vwmaLen)
+vwmaOk   = useVwmaFilter ? (close >= vwmaVal) : true
+
+trendOk  = useTrendFilt ? (close >= emaSlow) : true
+crossUp  = emaFast > emaMid and (ta.crossover(emaFast, emaMid) or ta.crossover(close, emaSlow))
+slowDn   = ta.crossunder(emaMid, emaSlow)
+below50  = close < emaSlow
+
+// ===================== POZÝSYON & ÝZ SÜREN STOP =====================
+var bool  inPos       = false
+var float entryPrice  = na
+var float highestHigh = na
+var float stopPrice   = na
+var int   entryBar    = na
+
+bool buySignal  = false
+bool sellSignal = false
+bool stopSignal = false
+bool barOk      = confirmBar ? barstate.isconfirmed : true
+
+// 1. Anlýk Stop & Kâr Kilidi Güncelleme (Doðru Sýralama: Önce Stop Kontrolü, Sonra Güncelleme)
+if inPos and not na(entryPrice)
+    // A) Önce mevcut stopa deðdi mi kontrol et (Ayný mumda tavan-açýlýþ çakýþmasýný önler)
+    if instantStop and bar_index > entryBar and not na(stopPrice) and low <= stopPrice
+        stopSignal  := true
+        inPos       := false
+        entryPrice  := na
+        highestHigh := na
+        stopPrice   := na
+        entryBar    := na
+    else
+        // B) Stop olmadýysa yeni zirveye göre stopu yukarý taþý
+        highestHigh := math.max(nz(highestHigh, high), high)
+        float gainPct = ((highestHigh - entryPrice) / entryPrice) * 100.0
+
+        // Baþabaþ (Break-Even) Kilidi
+        if gainPct >= beTrigPct
+            float bePrice = entryPrice * (1.0 + beOffsetPct / 100.0)
+            stopPrice := math.max(stopPrice, bePrice)
+
+        // Geniþ Zirveden Ýz Süren Stop (Trailing)
+        if gainPct >= trailTrigPct
+            float candTrail = highestHigh * (1.0 - trailStepPct / 100.0)
+            stopPrice := math.max(stopPrice, candTrail)
+
+// 2. Kapanýþ Onaylý AL ve Normal EMA Çýkýþý
+if barOk
+    if inPos and not stopSignal
+        int  barsHeld = bar_index - entryBar
+        bool holdDone = barsHeld >= minHoldBars
+        bool condExit = exitMode == "EMA 21 < EMA 50" ? slowDn : exitMode == "Fiyat < EMA 50" ? below50 : false
+        bool emaExit  = holdDone and condExit
+        bool closeSl  = (not instantStop) and not na(stopPrice) and close <= stopPrice
+
+        if closeSl
+            stopSignal  := true
+            inPos       := false
+            entryPrice  := na
+            highestHigh := na
+            stopPrice   := na
+            entryBar    := na
+        else if emaExit
+            sellSignal  := true
+            inPos       := false
+            entryPrice  := na
+            highestHigh := na
+            stopPrice   := na
+            entryBar    := na
+    else if not inPos and not stopSignal and crossUp and trendOk and volOk and vwmaOk
+        buySignal   := true
+        inPos       := true
+        entryPrice  := close
+        highestHigh := close
+        stopPrice   := entryPrice * (1.0 - initSlPct / 100.0)
+        entryBar    := bar_index
+
+// ===================== GRAFÝK ÇÝZÝMLERÝ =====================
+plot(emaFast, title="EMA 9 (Hýzlý)",  color=color.new(color.aqua, 0),   linewidth=2)
+plot(emaMid,  title="EMA 21 (Orta)",  color=color.new(color.orange, 0), linewidth=2)
+plot(emaSlow, title="EMA 50 (Trend)", color=color.new(color.blue, 20),  linewidth=2)
+plot(useVwmaFilter ? vwmaVal : na, title="VWMA 20", color=color.new(color.purple, 30), linewidth=1, style=plot.style_circles)
+plot(inPos ? stopPrice : na, title="Geniþ Ýz Süren Stop", color=color.fuchsia, style=plot.style_circles, linewidth=2)
+
+plotshape(buySignal,  title="AL",   style=shape.labelup,   location=location.belowbar, text="AL",   color=color.green,   textcolor=color.white, size=size.small)
+plotshape(sellSignal, title="SAT",  style=shape.labeldown, location=location.abovebar, text="SAT",  color=color.red,     textcolor=color.white, size=size.small)
+plotshape(stopSignal, title="STOP", style=shape.labeldown, location=location.abovebar, text="STOP", color=color.fuchsia, textcolor=color.white, size=size.small)
+
+// ===================== BÝLGÝ TABLOSU (SAÐ ALT) =====================
+var table info = table.new(position.bottom_right, 2, 7, border_width=1, frame_color=color.white, frame_width=1, bgcolor=color.new(color.black, 20))
+if barstate.islast
+    table.cell(info, 0, 0, "EMA Pro v2", text_color=color.white, bgcolor=color.gray, text_size=size.small)
+    table.cell(info, 1, 0, "PhillipCapital", text_color=color.white, bgcolor=color.gray, text_size=size.small)
+    table.cell(info, 0, 1, "Trend (EMA 50)", text_color=color.white, text_size=size.small)
+    table.cell(info, 1, 1, trendOk ? "YUKARI" : "AÞAÐI", text_color=trendOk ? color.lime : color.red, text_size=size.small)
+    table.cell(info, 0, 2, "EMA 9 / 21", text_color=color.white, text_size=size.small)
+    table.cell(info, 1, 2, emaFast > emaMid ? "BOÐA (9>21)" : "AYI (9<21)", text_color=emaFast > emaMid ? color.lime : color.red, text_size=size.small)
+    table.cell(info, 0, 3, "Hacim (RVol)", text_color=color.white, text_size=size.small)
+    table.cell(info, 1, 3, str.tostring(volRatio, "#.##") + "x " + (volOk ? "(ONAY)" : "(ZAYIF)"), text_color=volOk ? color.lime : color.orange, text_size=size.small)
+    table.cell(info, 0, 4, "Çýkýþ Modu", text_color=color.white, text_size=size.small)
+    table.cell(info, 1, 4, exitMode, text_color=color.aqua, text_size=size.small)
+    table.cell(info, 0, 5, "Pozisyon", text_color=color.white, text_size=size.small)
+    table.cell(info, 1, 5, inPos ? "AÇIK (" + str.tostring(entryPrice, "#.##") + ")" : "NAKÝTTE", text_color=inPos ? color.aqua : color.white, text_size=size.small)
+    table.cell(info, 0, 6, "Aktif Stop", text_color=color.white, text_size=size.small)
+    table.cell(info, 1, 6, inPos and not na(stopPrice) ? str.tostring(stopPrice, "#.##") + " TL" : "-", text_color=color.fuchsia, text_size=size.small)
+
+// ===================== PHILLIPCAPITAL AYRI AL / SAT ALARMLARI =====================
+alertcondition(buySignal,                title="PhillipCapital EMA v2 AL",         message="EMA V2 AL")
+alertcondition(sellSignal or stopSignal, title="PhillipCapital EMA v2 SAT / STOP", message="EMA V2 SAT")

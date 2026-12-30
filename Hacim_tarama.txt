@@ -1,0 +1,256 @@
+//@version=5
+indicator("Hacim Tarama - Trend + Hacim Oranı (Grup)", shorttitle="Hacim Tarama", overlay=false, calc_bars_count=300, dynamic_requests=true)
+
+// hacim_tablo.txt AL koşulu:
+// SuperTrend yönü YÜKSELİŞ + TL hacim / 20 günlük ortalama TL hacim > eşik (varsayılan 1.0).
+// Seçilen gruptaki (40 hisse) koşulu sağlayan hisseler HACİM ORANI büyükten küçüğe sıralanır.
+// 16 grup x 40 hisse (tumhisse.xlsx).
+//
+// HIZ: Hesap sadece son 300 barda yapılır (calc_bars_count), SuperTrend için hazır
+// ta.supertrend() kullanılır. "Calculated bars" değeri Ayarlar > Hesaplama'dan değişir.
+
+// --- Girdiler ---
+barsBack         = input.int(10, minval=1, title="ATR Periyodu (önerilen: 10-14)", group="SuperTrend")
+multiplierFactor = input.float(3.0, minval=0.1, step=0.1, title="ATR Çarpanı", group="SuperTrend")
+volLen           = input.int(20, "Hacim Ortalaması Periyodu", minval=2, group="Hacim")
+minVolRatio      = input.float(1.0, "Minimum Hacim Oranı (TL hacim / ortalama)", minval=0.1, step=0.1, group="Hacim")
+
+rsiLen = input.int(14, minval=2, title="RSI Periyodu", group="RSI")
+
+grupSec = input.string(defval='1', options=['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16'], title="Grup seç (40 hisse)", group="Tarama")
+per     = input.timeframe(defval='D', title="TARAMA PERİYODU (veri)", group="Tarama")
+
+func() =>
+    [st, stDir] = ta.supertrend(multiplierFactor, barsBack)
+    int dir = stDir < 0 ? 1 : -1                                       // 1 = yükseliş, -1 = düşüş
+    float tlVol = close * volume
+    float tlAvg = ta.sma(tlVol, volLen)
+    float volRatio = tlVol > 0 and tlAvg > 0 ? tlVol / tlAvg : 0.0
+    bool cond = dir == 1 and volRatio >= minVolRatio
+    float rsiVal = ta.rsi(close, rsiLen)
+    [cond ? close : na, volRatio, tlVol, rsiVal]
+
+// --- GRUPLAR: 16 grup x 40 hisse (tumhisse.xlsx) ---
+var string[] GRUP = array.from(
+     'BIST:A1CAP', 'BIST:A1YEN', 'BIST:AAGYO', 'BIST:ACSEL', 'BIST:ADEL', 'BIST:ADESE', 'BIST:ADGYO', 'BIST:AEFES', 'BIST:AFYON', 'BIST:AGESA',
+     'BIST:AGHOL', 'BIST:AGROT', 'BIST:AGYO', 'BIST:AHGAZ', 'BIST:AHSGY', 'BIST:AKBNK', 'BIST:AKCNS', 'BIST:AKENR', 'BIST:AKFGY', 'BIST:AKFIS',
+     'BIST:AKFYE', 'BIST:AKGRT', 'BIST:AKHAN', 'BIST:AKMGY', 'BIST:AKSA', 'BIST:AKSEN', 'BIST:AKSGY', 'BIST:AKSUE', 'BIST:AKYHO', 'BIST:ALARK',
+     'BIST:ALBRK', 'BIST:ALBTN', 'BIST:ALCAR', 'BIST:ALCTL', 'BIST:ALFAS', 'BIST:ALGYO', 'BIST:ALKA', 'BIST:ALKIM', 'BIST:ALKLC', 'BIST:ALTNY',   // Grup 1
+     'BIST:ALVES', 'BIST:ANELE', 'BIST:ANGEN', 'BIST:ANHYT', 'BIST:ANSGR', 'BIST:ARASE', 'BIST:ARCLK', 'BIST:ARDYZ', 'BIST:ARENA', 'BIST:ARFYE',
+     'BIST:ARMGD', 'BIST:ARSAN', 'BIST:ARTMS', 'BIST:ARZUM', 'BIST:ASELS', 'BIST:ASGYO', 'BIST:ASTOR', 'BIST:ASUZU', 'BIST:ATAGY', 'BIST:ATAKP',
+     'BIST:ATATP', 'BIST:ATATR', 'BIST:ATEKS', 'BIST:ATLAS', 'BIST:ATSYH', 'BIST:AVGYO', 'BIST:AVHOL', 'BIST:AVOD', 'BIST:AVPGY', 'BIST:AVTUR',
+     'BIST:AYCES', 'BIST:AYDEM', 'BIST:AYEN', 'BIST:AYES', 'BIST:AYGAZ', 'BIST:AZTEK', 'BIST:BAGFS', 'BIST:BAHKM', 'BIST:BAKAB', 'BIST:BALAT',   // Grup 2
+     'BIST:BALSU', 'BIST:BANVT', 'BIST:BARMA', 'BIST:BASCM', 'BIST:BASGZ', 'BIST:BAYRK', 'BIST:BEGYO', 'BIST:BERA', 'BIST:BESLR', 'BIST:BESTE',
+     'BIST:BETAE', 'BIST:BEYAZ', 'BIST:BFREN', 'BIST:BIENY', 'BIST:BIGCH', 'BIST:BIGEN', 'BIST:BIGTK', 'BIST:BIMAS', 'BIST:BINBN', 'BIST:BINHO',
+     'BIST:BIOEN', 'BIST:BIZIM', 'BIST:BJKAS', 'BIST:BKRGY', 'BIST:BLCYT', 'BIST:BLUME', 'BIST:BMSCH', 'BIST:BMSTL', 'BIST:BNTAS', 'BIST:BOBET',
+     'BIST:BORLS', 'BIST:BORSK', 'BIST:BOSSA', 'BIST:BRISA', 'BIST:BRKO', 'BIST:BRKSN', 'BIST:BRKVY', 'BIST:BRLSM', 'BIST:BRMEN', 'BIST:BRSAN',   // Grup 3
+     'BIST:BRYAT', 'BIST:BSOKE', 'BIST:BTCIM', 'BIST:BUCIM', 'BIST:BULGS', 'BIST:BURCE', 'BIST:BURVA', 'BIST:BVSAN', 'BIST:BYDNR', 'BIST:CANTE',
+     'BIST:CASA', 'BIST:CATES', 'BIST:CCOLA', 'BIST:CELHA', 'BIST:CEMAS', 'BIST:CEMTS', 'BIST:CEMZY', 'BIST:CEOEM', 'BIST:CGCAM', 'BIST:CIMSA',
+     'BIST:CITAS', 'BIST:CLEBI', 'BIST:CMBTN', 'BIST:CMENT', 'BIST:CONSE', 'BIST:COSMO', 'BIST:CRDFA', 'BIST:CRFSA', 'BIST:CUSAN', 'BIST:CVKMD',
+     'BIST:CWENE', 'BIST:DAGI', 'BIST:DAPGM', 'BIST:DARDL', 'BIST:DCTTR', 'BIST:DENGE', 'BIST:DERHL', 'BIST:DERIM', 'BIST:DESA', 'BIST:DESPC',   // Grup 4
+     'BIST:DEVA', 'BIST:DGATE', 'BIST:DGGYO', 'BIST:DGNMO', 'BIST:DIRIT', 'BIST:DITAS', 'BIST:DMRGD', 'BIST:DMSAS', 'BIST:DNISI', 'BIST:DOAS',
+     'BIST:DOCO', 'BIST:DOFER', 'BIST:DOFRB', 'BIST:DOGUB', 'BIST:DOHOL', 'BIST:DOKTA', 'BIST:DSTKF', 'BIST:DUNYH', 'BIST:DURDO', 'BIST:DURKN',
+     'BIST:DYOBY', 'BIST:DZGYO', 'BIST:EBEBK', 'BIST:ECILC', 'BIST:ECOGR', 'BIST:ECZYT', 'BIST:EDATA', 'BIST:EDIP', 'BIST:EFOR', 'BIST:EGEEN',
+     'BIST:EGEGY', 'BIST:EGEPO', 'BIST:EGGUB', 'BIST:EGPRO', 'BIST:EGSER', 'BIST:EKDMR', 'BIST:EKGYO', 'BIST:EKIM', 'BIST:EKIZ', 'BIST:EKOS',   // Grup 5
+     'BIST:EKSUN', 'BIST:ELITE', 'BIST:EMKEL', 'BIST:EMNIS', 'BIST:EMPAE', 'BIST:ENDAE', 'BIST:ENERY', 'BIST:ENJSA', 'BIST:ENKAI', 'BIST:ENPRA',
+     'BIST:ENSRI', 'BIST:ENTRA', 'BIST:EPLAS', 'BIST:ERBOS', 'BIST:ERCB', 'BIST:EREGL', 'BIST:ERSU', 'BIST:ESCAR', 'BIST:ESCOM', 'BIST:ESEN',
+     'BIST:ETILR', 'BIST:ETYAT', 'BIST:EUHOL', 'BIST:EUKYO', 'BIST:EUPWR', 'BIST:EUREN', 'BIST:EUYO', 'BIST:EYGYO', 'BIST:FADE', 'BIST:FENER',
+     'BIST:FLAP', 'BIST:FMIZP', 'BIST:FONET', 'BIST:FORMT', 'BIST:FORTE', 'BIST:FRIGO', 'BIST:FRMPL', 'BIST:FROTO', 'BIST:FZLGY', 'BIST:GARAN',   // Grup 6
+     'BIST:GARFA', 'BIST:GATEG', 'BIST:GEDIK', 'BIST:GEDZA', 'BIST:GENIL', 'BIST:GENKM', 'BIST:GENTS', 'BIST:GEREL', 'BIST:GESAN', 'BIST:GIPTA',
+     'BIST:GLBMD', 'BIST:GLCVY', 'BIST:GLRMK', 'BIST:GLRYH', 'BIST:GLYHO', 'BIST:GMTAS', 'BIST:GOKNR', 'BIST:GOLDA', 'BIST:GOLTS', 'BIST:GOODY',
+     'BIST:GOZDE', 'BIST:GRNYO', 'BIST:GRSEL', 'BIST:GRTHO', 'BIST:GSDDE', 'BIST:GSDHO', 'BIST:GSRAY', 'BIST:GUBRF', 'BIST:GUNDG', 'BIST:GWIND',
+     'BIST:GZNMI', 'BIST:HALKB', 'BIST:HATEK', 'BIST:HATSN', 'BIST:HDFGS', 'BIST:HEDEF', 'BIST:HEKTS', 'BIST:HKTM', 'BIST:HLGYO', 'BIST:HOROZ',   // Grup 7
+     'BIST:HRKET', 'BIST:HTTBT', 'BIST:HUBVC', 'BIST:HUNER', 'BIST:HURGZ', 'BIST:ICBCT', 'BIST:ICUGS', 'BIST:IDGYO', 'BIST:IEYHO', 'BIST:IHAAS',
+     'BIST:IHEVA', 'BIST:IHGZT', 'BIST:IHLAS', 'BIST:IHLGM', 'BIST:IHYAY', 'BIST:IMASM', 'BIST:INDES', 'BIST:INFO', 'BIST:INGRM', 'BIST:INTEK',
+     'BIST:INTEM', 'BIST:INTET', 'BIST:INVEO', 'BIST:INVES', 'BIST:ISATR', 'BIST:ISBIR', 'BIST:ISBTR', 'BIST:ISCTR', 'BIST:ISDMR', 'BIST:ISFIN',
+     'BIST:ISGSY', 'BIST:ISGYO', 'BIST:ISKPL', 'BIST:ISKUR', 'BIST:ISMEN', 'BIST:ISSEN', 'BIST:ISVEA', 'BIST:ISYAT', 'BIST:IZENR', 'BIST:IZFAS',   // Grup 8
+     'BIST:IZINV', 'BIST:IZMDC', 'BIST:JANTS', 'BIST:KAPLM', 'BIST:KARCL', 'BIST:KAREL', 'BIST:KARSN', 'BIST:KARTN', 'BIST:KATMR', 'BIST:KAYSE',
+     'BIST:KBORU', 'BIST:KCAER', 'BIST:KCHOL', 'BIST:KENT', 'BIST:KERVN', 'BIST:KFEIN', 'BIST:KGYO', 'BIST:KIMMR', 'BIST:KLGYO', 'BIST:KLKIM',
+     'BIST:KLMSN', 'BIST:KLNMA', 'BIST:KLRHO', 'BIST:KLSER', 'BIST:KLSYN', 'BIST:KLYPV', 'BIST:KMPUR', 'BIST:KNFRT', 'BIST:KOCMT', 'BIST:KONKA',
+     'BIST:KONTR', 'BIST:KONYA', 'BIST:KOPOL', 'BIST:KORDS', 'BIST:KOTON', 'BIST:KPEKS', 'BIST:KRDMA', 'BIST:KRDMB', 'BIST:KRDMD', 'BIST:KRGYO',   // Grup 9
+     'BIST:KRONT', 'BIST:KRPLS', 'BIST:KRSTL', 'BIST:KRTEK', 'BIST:KRVGD', 'BIST:KSTUR', 'BIST:KTLEV', 'BIST:KTSKR', 'BIST:KUTPO', 'BIST:KUVVA',
+     'BIST:KUYAS', 'BIST:KZBGY', 'BIST:KZGYO', 'BIST:LIDER', 'BIST:LIDFA', 'BIST:LILAK', 'BIST:LINK', 'BIST:LKMNH', 'BIST:LMKDC', 'BIST:LOGO',
+     'BIST:LRSHO', 'BIST:LUKSK', 'BIST:LXGYO', 'BIST:LYDHO', 'BIST:LYDYE', 'BIST:MAALT', 'BIST:MACKO', 'BIST:MAGEN', 'BIST:MAKIM', 'BIST:MAKTK',
+     'BIST:MANAS', 'BIST:MARBL', 'BIST:MARMR', 'BIST:MARTI', 'BIST:MASFN', 'BIST:MAVI', 'BIST:MCARD', 'BIST:MEDTR', 'BIST:MEGAP', 'BIST:MEGMT',   // Grup 10
+     'BIST:MEKAG', 'BIST:MEPET', 'BIST:MERCN', 'BIST:MERIT', 'BIST:MERKO', 'BIST:METEN', 'BIST:METRO', 'BIST:MEYSU', 'BIST:MGROS', 'BIST:MHRGY',
+     'BIST:MIATK', 'BIST:MMCAS', 'BIST:MNDRS', 'BIST:MNDTR', 'BIST:MOBTL', 'BIST:MOGAN', 'BIST:MOPAS', 'BIST:MPARK', 'BIST:MRGYO', 'BIST:MRSHL',
+     'BIST:MSGYO', 'BIST:MTRKS', 'BIST:MTRYO', 'BIST:MZHLD', 'BIST:NATEN', 'BIST:NETAS', 'BIST:NETCD', 'BIST:NETGL', 'BIST:NIBAS', 'BIST:NTGAZ',
+     'BIST:NTHOL', 'BIST:NUGYO', 'BIST:NUHCM', 'BIST:OBAMS', 'BIST:OBASE', 'BIST:ODAS', 'BIST:ODINE', 'BIST:OFSYM', 'BIST:ONCSM', 'BIST:ONRYT',   // Grup 11
+     'BIST:ORCAY', 'BIST:ORGE', 'BIST:ORMA', 'BIST:ORZAX', 'BIST:OSMEN', 'BIST:OSTIM', 'BIST:OTKAR', 'BIST:OTTO', 'BIST:OYAKC', 'BIST:OYAYO',
+     'BIST:OYLUM', 'BIST:OYYAT', 'BIST:OZATD', 'BIST:OZGYO', 'BIST:OZKGY', 'BIST:OZRDN', 'BIST:OZSUB', 'BIST:OZYSR', 'BIST:PAGYO', 'BIST:PAHOL',
+     'BIST:PAMEL', 'BIST:PAPIL', 'BIST:PARSN', 'BIST:PASEU', 'BIST:PATEK', 'BIST:PCILT', 'BIST:PEKGY', 'BIST:PENGD', 'BIST:PENTA', 'BIST:PETKM',
+     'BIST:PETUN', 'BIST:PGSUS', 'BIST:PINSU', 'BIST:PKART', 'BIST:PKENT', 'BIST:PLTUR', 'BIST:PNLSN', 'BIST:PNSUT', 'BIST:POLHO', 'BIST:POLTK',   // Grup 12
+     'BIST:PRDGS', 'BIST:PRKAB', 'BIST:PRKME', 'BIST:PRZMA', 'BIST:PSDTC', 'BIST:PSGYO', 'BIST:QNBFK', 'BIST:QNBTR', 'BIST:QUAGR', 'BIST:QUICK',
+     'BIST:RALYH', 'BIST:RAYSG', 'BIST:REEDR', 'BIST:RGYAS', 'BIST:RNPOL', 'BIST:RODRG', 'BIST:RTALB', 'BIST:RUBNS', 'BIST:RUZYE', 'BIST:RYGYO',
+     'BIST:RYSAS', 'BIST:SAFKR', 'BIST:SAHOL', 'BIST:SAMAT', 'BIST:SANEL', 'BIST:SANFM', 'BIST:SANKO', 'BIST:SARAE', 'BIST:SARKY', 'BIST:SASA',
+     'BIST:SAYAS', 'BIST:SDTTR', 'BIST:SEGMN', 'BIST:SEGYO', 'BIST:SEKFK', 'BIST:SEKUR', 'BIST:SELEC', 'BIST:SELVA', 'BIST:SERNT', 'BIST:SEYKM',   // Grup 13
+     'BIST:SILVR', 'BIST:SISE', 'BIST:SKBNK', 'BIST:SKTAS', 'BIST:SKYLP', 'BIST:SKYMD', 'BIST:SMART', 'BIST:SMRTG', 'BIST:SMRVA', 'BIST:SNGYO',
+     'BIST:SNICA', 'BIST:SNPAM', 'BIST:SODSN', 'BIST:SOHOE', 'BIST:SOKE', 'BIST:SOKM', 'BIST:SONME', 'BIST:SRVGY', 'BIST:SSAAT', 'BIST:SUMAS',
+     'BIST:SUNTK', 'BIST:SURGY', 'BIST:SUWEN', 'BIST:SVGYO', 'BIST:TABGD', 'BIST:TARKM', 'BIST:TATEN', 'BIST:TATGD', 'BIST:TAVHL', 'BIST:TBORG',
+     'BIST:TCELL', 'BIST:TCKRC', 'BIST:TDGYO', 'BIST:TEHOL', 'BIST:TEKTU', 'BIST:TEZOL', 'BIST:TGSAS', 'BIST:THYAO', 'BIST:TKFEN', 'BIST:TKNKA',   // Grup 14
+     'BIST:TKNSA', 'BIST:TLMAN', 'BIST:TMPOL', 'BIST:TMSN', 'BIST:TNZTP', 'BIST:TOASO', 'BIST:TRALT', 'BIST:TRCAS', 'BIST:TRENJ', 'BIST:TRGYO',
+     'BIST:TRHOL', 'BIST:TRILC', 'BIST:TRMET', 'BIST:TSGYO', 'BIST:TSKB', 'BIST:TSPOR', 'BIST:TTKOM', 'BIST:TTRAK', 'BIST:TUCLK', 'BIST:TUKAS',
+     'BIST:TUPRS', 'BIST:TUREX', 'BIST:TURGG', 'BIST:TURSG', 'BIST:UCAYM', 'BIST:UFUK', 'BIST:ULAS', 'BIST:ULKER', 'BIST:ULUFA', 'BIST:ULUSE',
+     'BIST:ULUUN', 'BIST:UNLU', 'BIST:USAK', 'BIST:USHOL', 'BIST:VAKBN', 'BIST:VAKFA', 'BIST:VAKFN', 'BIST:VAKKO', 'BIST:VANGD', 'BIST:VBTYZ',   // Grup 15
+     'BIST:VERTU', 'BIST:VERUS', 'BIST:VESBE', 'BIST:VESTL', 'BIST:VEYAS', 'BIST:VKFYO', 'BIST:VKGYO', 'BIST:VKING', 'BIST:VRGYO', 'BIST:VSNMD',
+     'BIST:YAPRK', 'BIST:YATAS', 'BIST:YAYLA', 'BIST:YBTAS', 'BIST:YEOTK', 'BIST:YESIL', 'BIST:YGGYO', 'BIST:YIGIT', 'BIST:YKBNK', 'BIST:YKSLN',
+     'BIST:YONGA', 'BIST:YUNSA', 'BIST:YYAPI', 'BIST:YYLGD', 'BIST:ZEDUR', 'BIST:ZERGY', 'BIST:ZGYO', 'BIST:ZOREN', 'BIST:ZRGYO', 'NA',
+     'NA', 'NA', 'NA', 'NA', 'NA', 'NA', 'NA', 'NA', 'NA', 'NA'   // Grup 16
+     )
+
+// secili grubun i. hissesi (grup 16'da eksik satirlar 'NA' doner)
+sym(i) =>
+    array.get(GRUP, (int(str.tonumber(grupSec)) - 1) * 40 + i)
+
+sec(i) =>
+    request.security(sym(i) == "NA" ? syminfo.tickerid : sym(i), per, func())
+
+[v1, r1, h1, q1] = sec(0)
+[v2, r2, h2, q2] = sec(1)
+[v3, r3, h3, q3] = sec(2)
+[v4, r4, h4, q4] = sec(3)
+[v5, r5, h5, q5] = sec(4)
+[v6, r6, h6, q6] = sec(5)
+[v7, r7, h7, q7] = sec(6)
+[v8, r8, h8, q8] = sec(7)
+[v9, r9, h9, q9] = sec(8)
+[v10, r10, h10, q10] = sec(9)
+[v11, r11, h11, q11] = sec(10)
+[v12, r12, h12, q12] = sec(11)
+[v13, r13, h13, q13] = sec(12)
+[v14, r14, h14, q14] = sec(13)
+[v15, r15, h15, q15] = sec(14)
+[v16, r16, h16, q16] = sec(15)
+[v17, r17, h17, q17] = sec(16)
+[v18, r18, h18, q18] = sec(17)
+[v19, r19, h19, q19] = sec(18)
+[v20, r20, h20, q20] = sec(19)
+[v21, r21, h21, q21] = sec(20)
+[v22, r22, h22, q22] = sec(21)
+[v23, r23, h23, q23] = sec(22)
+[v24, r24, h24, q24] = sec(23)
+[v25, r25, h25, q25] = sec(24)
+[v26, r26, h26, q26] = sec(25)
+[v27, r27, h27, q27] = sec(26)
+[v28, r28, h28, q28] = sec(27)
+[v29, r29, h29, q29] = sec(28)
+[v30, r30, h30, q30] = sec(29)
+[v31, r31, h31, q31] = sec(30)
+[v32, r32, h32, q32] = sec(31)
+[v33, r33, h33, q33] = sec(32)
+[v34, r34, h34, q34] = sec(33)
+[v35, r35, h35, q35] = sec(34)
+[v36, r36, h36, q36] = sec(35)
+[v37, r37, h37, q37] = sec(36)
+[v38, r38, h38, q38] = sec(37)
+[v39, r39, h39, q39] = sec(38)
+[v40, r40, h40, q40] = sec(39)
+
+fmtVol(x) =>
+    x >= 1000000000 ? str.tostring(x / 1000000000, "#.##") + " Mr" : x >= 1000000 ? str.tostring(x / 1000000, "#.##") + " Mn" : x >= 1000 ? str.tostring(x / 1000, "#.#") + " B" : str.tostring(x, "#")
+
+pad2(x) =>
+    x < 10 ? "0" + str.tostring(x) : str.tostring(x)
+
+// --- SONUÇLARI HACİM ORANINA GÖRE BÜYÜKTEN KÜÇÜĞE SIRALI TOPLA ---
+var gHis  = array.new_string()
+var gFiy  = array.new_float()
+var gOran = array.new_float()
+var gHac  = array.new_float()
+var gRsi  = array.new_float()
+
+ekle(tk, fiy, oran, hac, rsi) =>
+    int pos = array.size(gOran)
+    bool devam = pos > 0
+    while devam
+        if array.get(gOran, pos - 1) >= oran
+            devam := false
+        else
+            pos -= 1
+            devam := pos > 0
+    array.insert(gHis, pos, tk)
+    array.insert(gFiy, pos, fiy)
+    array.insert(gOran, pos, oran)
+    array.insert(gHac, pos, hac)
+    array.insert(gRsi, pos, rsi)
+
+topla(i, c, oran, hac, rsi) =>
+    if sym(i) != "NA" and not na(c)
+        ekle(syminfo.ticker(sym(i)), c, oran, hac, rsi)
+
+var table panel = table.new(position.top_right, 5, 42, bgcolor=color.new(color.black, 10), frame_color=color.aqua, border_color=color.new(color.gray, 40), border_width=1)
+
+if barstate.islast
+    array.clear(gHis)
+    array.clear(gFiy)
+    array.clear(gOran)
+    array.clear(gHac)
+    array.clear(gRsi)
+    topla(0, v1, r1, h1, q1)
+    topla(1, v2, r2, h2, q2)
+    topla(2, v3, r3, h3, q3)
+    topla(3, v4, r4, h4, q4)
+    topla(4, v5, r5, h5, q5)
+    topla(5, v6, r6, h6, q6)
+    topla(6, v7, r7, h7, q7)
+    topla(7, v8, r8, h8, q8)
+    topla(8, v9, r9, h9, q9)
+    topla(9, v10, r10, h10, q10)
+    topla(10, v11, r11, h11, q11)
+    topla(11, v12, r12, h12, q12)
+    topla(12, v13, r13, h13, q13)
+    topla(13, v14, r14, h14, q14)
+    topla(14, v15, r15, h15, q15)
+    topla(15, v16, r16, h16, q16)
+    topla(16, v17, r17, h17, q17)
+    topla(17, v18, r18, h18, q18)
+    topla(18, v19, r19, h19, q19)
+    topla(19, v20, r20, h20, q20)
+    topla(20, v21, r21, h21, q21)
+    topla(21, v22, r22, h22, q22)
+    topla(22, v23, r23, h23, q23)
+    topla(23, v24, r24, h24, q24)
+    topla(24, v25, r25, h25, q25)
+    topla(25, v26, r26, h26, q26)
+    topla(26, v27, r27, h27, q27)
+    topla(27, v28, r28, h28, q28)
+    topla(28, v29, r29, h29, q29)
+    topla(29, v30, r30, h30, q30)
+    topla(30, v31, r31, h31, q31)
+    topla(31, v32, r32, h32, q32)
+    topla(32, v33, r33, h33, q33)
+    topla(33, v34, r34, h34, q34)
+    topla(34, v35, r35, h35, q35)
+    topla(35, v36, r36, h36, q36)
+    topla(36, v37, r37, h37, q37)
+    topla(37, v38, r38, h38, q38)
+    topla(38, v39, r39, h39, q39)
+    topla(39, v40, r40, h40, q40)
+    int bulunan = array.size(gHis)
+    string lab = "HACIM TARAMA (Grup " + grupSec + ")\n"
+    table.clear(panel, 0, 0, 4, 41)
+    table.cell(panel, 0, 1, "Hisse", text_color=color.white, bgcolor=color.new(color.teal, 35), text_size=size.small)
+    table.cell(panel, 1, 1, "Fiyat", text_color=color.white, bgcolor=color.new(color.teal, 35), text_size=size.small)
+    table.cell(panel, 2, 1, "Hacim Oranı", text_color=color.white, bgcolor=color.new(color.teal, 35), text_size=size.small)
+    table.cell(panel, 3, 1, "Hacim (TL)", text_color=color.white, bgcolor=color.new(color.teal, 35), text_size=size.small)
+    table.cell(panel, 4, 1, "RSI", text_color=color.white, bgcolor=color.new(color.teal, 35), text_size=size.small)
+    if bulunan > 0
+        for i = 0 to bulunan - 1
+            int rr = i + 2
+            string tk = array.get(gHis, i)
+            float  fy = array.get(gFiy, i)
+            float  orn = array.get(gOran, i)
+            float  hc = array.get(gHac, i)
+            float  rs = array.get(gRsi, i)
+            table.cell(panel, 0, rr, tk, text_color=color.white, text_size=size.small, text_halign=text.align_left)
+            table.cell(panel, 1, rr, str.tostring(fy, "#.##"), text_color=color.aqua, text_size=size.small)
+            table.cell(panel, 2, rr, str.tostring(orn, "#.##") + "x", text_color=color.yellow, text_size=size.small)
+            table.cell(panel, 3, rr, fmtVol(hc), text_color=color.lime, text_size=size.small)
+            table.cell(panel, 4, rr, str.tostring(rs, "#.#"), text_color=color.orange, text_size=size.small)
+            lab := lab + tk + "  Fiyat: " + str.tostring(fy, "#.##") + "  Hacim: " + str.tostring(orn, "#.##") + "x  " + fmtVol(hc) + "  RSI: " + str.tostring(rs, "#.#") + "\n"
+    else
+        table.cell(panel, 0, 2, "Koşulu sağlayan hisse yok", text_color=color.gray, text_size=size.small)
+    string saat = pad2(hour(timenow, syminfo.timezone)) + ":" + pad2(minute(timenow, syminfo.timezone)) + ":" + pad2(second(timenow, syminfo.timezone))
+    table.cell(panel, 0, 0, "HACIM TARAMA | Grup " + grupSec + " | Bulunan: " + str.tostring(bulunan) + " | Son: " + saat, text_color=color.white, bgcolor=color.new(color.teal, 20), text_size=size.small)
+    if bulunan > 0
+        alert(lab, alert.freq_once_per_bar_close)

@@ -1591,6 +1591,328 @@ export function runQuantitativeAIAnalysis(symbol, interval, candles) {
   };
 }
 
+function calculateVWMA(candles, period) {
+  const len = candles.length;
+  const out = new Array(len).fill(null);
+  let pvSum = 0;
+  let vSum = 0;
+  for (let i = 0; i < len; i++) {
+    const vol = candles[i].volume || 0;
+    pvSum += candles[i].close * vol;
+    vSum += vol;
+    if (i >= period) {
+      const oldVol = candles[i - period].volume || 0;
+      pvSum -= candles[i - period].close * oldVol;
+      vSum -= oldVol;
+    }
+    if (i >= period - 1 && vSum > 0) out[i] = pvSum / vSum;
+  }
+  return out;
+}
+
+/**
+ * BIST 100 EMA Pro v2 - Erken Satış Önleyici (PhillipCapital) taraması.
+ * tatrama.txt içindeki Pine Script v5 kurallarının birebir JS karşılığıdır:
+ * EMA 9/21/50, VWMA 20, RVol (hacim ortalaması), başabaş kilidi, iz süren stop
+ * ve EMA 21 < EMA 50 çıkışı ile son mumdaki AL / SAT / STOP durumunu döndürür.
+ */
+export function analyzeEmaProV2(candles, options = {}) {
+  const opts = {
+    fastLen: 9,
+    midLen: 21,
+    trendLen: 50,
+    useTrendFilt: true,
+    exitMode: 'EMA 21 < EMA 50',
+    minHoldBars: 8,
+    useVolFilter: true,
+    volLen: 20,
+    minVolRatio: 0.8,
+    useVwmaFilter: true,
+    vwmaLen: 20,
+    initSlPct: 4.0,
+    beTrigPct: 3.0,
+    beOffsetPct: 0.3,
+    trailTrigPct: 4.5,
+    trailStepPct: 2.8,
+    instantStop: true,
+    confirmBar: true,
+    ...options,
+  };
+  if (!Array.isArray(candles) || candles.length < opts.trendLen + 5) return null;
+
+  const n = candles.length;
+  const closes = candles.map((c) => c.close);
+  const volumes = candles.map((c) => c.volume || 0);
+  const emaFast = calculateEMA(closes, opts.fastLen);
+  const emaMid = calculateEMA(closes, opts.midLen);
+  const emaSlow = calculateEMA(closes, opts.trendLen);
+  const volSma = calculateSMA(volumes, opts.volLen);
+  const vwmaArr = calculateVWMA(candles, opts.vwmaLen);
+
+  let inPos = false;
+  let entryPrice = null;
+  let highestHigh = null;
+  let stopPrice = null;
+  let entryBar = null;
+  let lastSignal = null;
+  let lastBarSignal = null;
+
+  const resetPosition = () => {
+    inPos = false;
+    entryPrice = null;
+    highestHigh = null;
+    stopPrice = null;
+    entryBar = null;
+  };
+
+  for (let i = 0; i < n; i++) {
+    const c = candles[i];
+    const fast = emaFast[i];
+    const mid = emaMid[i];
+    const slow = emaSlow[i];
+    if (fast === null || mid === null || slow === null) continue;
+
+    let buySignal = false;
+    let sellSignal = false;
+    let stopSignal = false;
+
+    // 1) Anlık stop kontrolü ve iz süren stop güncellemesi
+    if (inPos && entryPrice !== null) {
+      if (opts.instantStop && i > entryBar && stopPrice !== null && c.low <= stopPrice) {
+        stopSignal = true;
+        resetPosition();
+      } else {
+        highestHigh = Math.max(highestHigh === null ? c.high : highestHigh, c.high);
+        const gainPct = ((highestHigh - entryPrice) / entryPrice) * 100;
+        if (gainPct >= opts.beTrigPct) {
+          const bePrice = entryPrice * (1 + opts.beOffsetPct / 100);
+          stopPrice = stopPrice === null ? bePrice : Math.max(stopPrice, bePrice);
+        }
+        if (gainPct >= opts.trailTrigPct) {
+          const candTrail = highestHigh * (1 - opts.trailStepPct / 100);
+          stopPrice = stopPrice === null ? candTrail : Math.max(stopPrice, candTrail);
+        }
+      }
+    }
+
+    // 2) Kapanış onaylı AL ve normal EMA çıkışı
+    if (inPos && !stopSignal) {
+      const barsHeld = i - entryBar;
+      const holdDone = barsHeld >= opts.minHoldBars;
+      const prevMid = i > 0 ? emaMid[i - 1] : null;
+      const prevSlow = i > 0 ? emaSlow[i - 1] : null;
+      const slowDn = prevMid !== null && prevSlow !== null && mid < slow && prevMid >= prevSlow;
+      const below50 = c.close < slow;
+      const condExit =
+        opts.exitMode === 'EMA 21 < EMA 50'
+          ? slowDn
+          : opts.exitMode === 'Fiyat < EMA 50'
+            ? below50
+            : false;
+      const emaExit = holdDone && condExit;
+      const closeSl = !opts.instantStop && stopPrice !== null && c.close <= stopPrice;
+      if (closeSl) {
+        stopSignal = true;
+        resetPosition();
+      } else if (emaExit) {
+        sellSignal = true;
+        resetPosition();
+      }
+    } else if (!inPos && !stopSignal) {
+      const prevFast = i > 0 ? emaFast[i - 1] : null;
+      const prevMid = i > 0 ? emaMid[i - 1] : null;
+      const prevSlow = i > 0 ? emaSlow[i - 1] : null;
+      const prevClose = i > 0 ? closes[i - 1] : null;
+      const crossUp =
+        fast > mid &&
+        ((prevFast !== null && prevMid !== null && fast > mid && prevFast <= prevMid) ||
+          (prevSlow !== null && prevClose !== null && c.close > slow && prevClose <= prevSlow));
+      const volVal = volumes[i];
+      const vSma = volSma[i];
+      const volRatio = volVal > 0 && vSma !== null && vSma > 0 ? volVal / vSma : 1.0;
+      const volOk = opts.useVolFilter ? volRatio >= opts.minVolRatio : true;
+      const vwmaVal = vwmaArr[i];
+      const vwmaOk = opts.useVwmaFilter ? vwmaVal !== null && c.close >= vwmaVal : true;
+      const trendOk = opts.useTrendFilt ? c.close >= slow : true;
+      if (crossUp && trendOk && volOk && vwmaOk) {
+        buySignal = true;
+        inPos = true;
+        entryPrice = c.close;
+        highestHigh = c.close;
+        stopPrice = entryPrice * (1 - opts.initSlPct / 100);
+        entryBar = i;
+      }
+    }
+
+    if (buySignal || sellSignal || stopSignal) {
+      const type = buySignal ? 'AL' : sellSignal ? 'SAT' : 'STOP';
+      lastSignal = { type, index: i, price: c.close, time: c.time };
+      lastBarSignal = type;
+    } else {
+      lastBarSignal = null;
+    }
+  }
+
+  const lastIdx = n - 1;
+  const last = candles[lastIdx];
+  const prev = candles[lastIdx - 1] || last;
+  if (!last || !Number.isFinite(last.close) || last.close <= 0) return null;
+
+  const price = last.close;
+  const decimals = price < 10 ? 4 : 2;
+  const changePct = prev.close > 0 ? ((price - prev.close) / prev.close) * 100 : 0;
+  const fast = emaFast[lastIdx];
+  const mid = emaMid[lastIdx];
+  const slow = emaSlow[lastIdx];
+  const vSmaLast = volSma[lastIdx];
+  const lastVol = volumes[lastIdx];
+  const volRatio = lastVol > 0 && vSmaLast !== null && vSmaLast > 0 ? lastVol / vSmaLast : 1.0;
+  const vwmaVal = vwmaArr[lastIdx];
+  const trendUp = slow !== null ? price >= slow : false;
+  const emaBull = fast !== null && mid !== null ? fast > mid : false;
+  const volOk = opts.useVolFilter ? volRatio >= opts.minVolRatio : true;
+  const vwmaOk = opts.useVwmaFilter ? vwmaVal !== null && price >= vwmaVal : true;
+  const status = lastBarSignal || (inPos ? 'POZİSYON' : 'NAKİT');
+  const stopPct = inPos && stopPrice !== null && price > 0 ? ((price - stopPrice) / price) * 100 : null;
+
+  return {
+    price: round(price, decimals),
+    changePct: round(changePct, 2),
+    status,
+    inPos,
+    entryPrice: inPos && entryPrice !== null ? round(entryPrice, decimals) : null,
+    stopPrice: inPos && stopPrice !== null ? round(stopPrice, decimals) : null,
+    stopPct: stopPct !== null ? round(stopPct, 2) : null,
+    highestHigh: inPos && highestHigh !== null ? round(highestHigh, decimals) : null,
+    barsHeld: inPos && entryBar !== null ? lastIdx - entryBar : null,
+    ema9: fast !== null ? round(fast, decimals) : null,
+    ema21: mid !== null ? round(mid, decimals) : null,
+    ema50: slow !== null ? round(slow, decimals) : null,
+    vwma: vwmaVal !== null ? round(vwmaVal, decimals) : null,
+    trendUp,
+    emaBull,
+    volRatio: round(volRatio, 2),
+    volOk,
+    vwmaOk,
+    lastSignal: lastSignal
+      ? {
+          type: lastSignal.type,
+          barsAgo: lastIdx - lastSignal.index,
+          price: round(lastSignal.price, decimals),
+          time: lastSignal.time,
+        }
+      : null,
+  };
+}
+
+/**
+ * Hacim Tarama (Hacim_tarama.txt): SuperTrend yönü YÜKSELİŞ + TL hacim / 20 günlük
+ * ortalama TL hacim >= 1.0 koşulunu sağlayan hisseyi döndürür, aksi halde null.
+ */
+export function analyzeHacimTarama(candles, options = {}) {
+  const opts = {
+    atrLen: 10,
+    mult: 3.0,
+    volLen: 20,
+    minVolRatio: 1.0,
+    rsiLen: 14,
+    ...options,
+  };
+  if (!Array.isArray(candles) || candles.length < opts.volLen + 5) return null;
+  const lastIdx = candles.length - 1;
+  const last = candles[lastIdx];
+  const prev = candles[lastIdx - 1] || last;
+  if (!last || !Number.isFinite(last.close) || last.close <= 0) return null;
+
+  const st = calculateSuperTrend(candles, opts.atrLen, opts.mult);
+  if (st.dir[lastIdx] !== 1) return null;
+
+  const tlVols = candles.map((c) => c.close * (c.volume || 0));
+  const tlSma = calculateSMA(tlVols, opts.volLen);
+  const lastTl = tlVols[lastIdx];
+  const avgTl = tlSma[lastIdx];
+  const volRatio = lastTl > 0 && avgTl !== null && avgTl > 0 ? lastTl / avgTl : 0;
+  if (!(volRatio >= opts.minVolRatio)) return null;
+
+  const closes = candles.map((c) => c.close);
+  const rsi = calculateRSI(closes, opts.rsiLen)[lastIdx];
+  const decimals = last.close < 10 ? 4 : 2;
+
+  return {
+    price: round(last.close, decimals),
+    changePct: round(prev.close > 0 ? ((last.close - prev.close) / prev.close) * 100 : 0, 2),
+    volRatio: round(volRatio, 2),
+    tlVol: Math.round(lastTl),
+    tlAvg: Math.round(avgTl || 0),
+    rsi: rsi !== null && rsi !== undefined ? round(rsi, 1) : null,
+    superTrendUp: true,
+  };
+}
+
+/**
+ * Dip Tarama (dip_tarama.txt): SuperTrend son 5 bar içinde aşağıdan yukarıya döndü
+ * + hacim oranı >= 0.8 + fiyat VWMA 20 üstünde koşulunu sağlayan hisseyi döndürür.
+ */
+export function analyzeDipTarama(candles, options = {}) {
+  const opts = {
+    atrLen: 10,
+    mult: 3.0,
+    dipWin: 5,
+    useVolFilter: true,
+    volLen: 20,
+    minVolRatio: 0.8,
+    useVwmaFilter: true,
+    vwmaLen: 20,
+    rsiLen: 14,
+    ...options,
+  };
+  if (!Array.isArray(candles) || candles.length < Math.max(opts.volLen, opts.vwmaLen) + 5) return null;
+  const lastIdx = candles.length - 1;
+  const last = candles[lastIdx];
+  const prev = candles[lastIdx - 1] || last;
+  if (!last || !Number.isFinite(last.close) || last.close <= 0) return null;
+
+  const st = calculateSuperTrend(candles, opts.atrLen, opts.mult);
+  if (st.dir[lastIdx] !== 1) return null;
+
+  let turnIdx = -1;
+  for (let i = 1; i <= lastIdx; i++) {
+    if (st.dir[i] === 1 && st.dir[i - 1] === -1) turnIdx = i;
+  }
+  if (turnIdx < 0) return null;
+  const dipBarsAgo = lastIdx - turnIdx;
+  const dipOk = opts.dipWin === 0 || dipBarsAgo <= opts.dipWin;
+  if (!dipOk) return null;
+
+  const volumes = candles.map((c) => c.volume || 0);
+  const volSma = calculateSMA(volumes, opts.volLen);
+  const lastVol = volumes[lastIdx];
+  const lastVolSma = volSma[lastIdx];
+  const volRatio = lastVol > 0 && lastVolSma !== null && lastVolSma > 0 ? lastVol / lastVolSma : 1.0;
+  const volOk = !opts.useVolFilter || volRatio >= opts.minVolRatio;
+  if (!volOk) return null;
+
+  const vwmaArr = calculateVWMA(candles, opts.vwmaLen);
+  const vwmaVal = vwmaArr[lastIdx];
+  const vwmaOk = !opts.useVwmaFilter || (vwmaVal !== null && last.close >= vwmaVal);
+  if (!vwmaOk) return null;
+
+  const closes = candles.map((c) => c.close);
+  const rsi = calculateRSI(closes, opts.rsiLen)[lastIdx];
+  const decimals = last.close < 10 ? 4 : 2;
+
+  return {
+    price: round(last.close, decimals),
+    changePct: round(prev.close > 0 ? ((last.close - prev.close) / prev.close) * 100 : 0, 2),
+    volRatio: round(volRatio, 2),
+    tlVol: Math.round(last.close * (last.volume || 0)),
+    rsi: rsi !== null && rsi !== undefined ? round(rsi, 1) : null,
+    dipBarsAgo,
+    vwma: vwmaVal !== null ? round(vwmaVal, decimals) : null,
+    superTrendUp: true,
+  };
+}
+
 /**
  * Hacim patlaması analizi ("fizik" yaklaşımı: Kuvvet = Hacim Oranı × Momentum).
  * - Hacim artış oranı (%)

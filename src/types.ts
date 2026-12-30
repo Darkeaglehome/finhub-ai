@@ -318,3 +318,72 @@ export interface SearchQuote {
   exchange: string;
   type: string;
 }
+
+export type EmaScanStatus = 'AL' | 'SAT' | 'STOP' | 'POZİSYON' | 'NAKİT';
+
+export interface EmaProSignal {
+  type: 'AL' | 'SAT' | 'STOP';
+  barsAgo: number;
+  price: number;
+  time: number;
+}
+
+export interface EmaProScanRow {
+  symbol: string;
+  name: string;
+  sector?: string;
+  market: string;
+  price: number;
+  changePct: number;
+  status: EmaScanStatus;
+  inPos: boolean;
+  entryPrice: number | null;
+  stopPrice: number | null;
+  stopPct: number | null;
+  highestHigh: number | null;
+  barsHeld: number | null;
+  ema9: number | null;
+  ema21: number | null;
+  ema50: number | null;
+  vwma: number | null;
+  trendUp: boolean;
+  emaBull: boolean;
+  volRatio: number;
+  volOk: boolean;
+  vwmaOk: boolean;
+  lastSignal: EmaProSignal | null;
+}
+
+export interface EmaProScanResponse {
+  market: string;
+  interval: string;
+  scanned: number;
+  analyzed: number;
+  rows: EmaProScanRow[];
+  updatedAt: string;
+}
+
+export interface BistTaramaRow {
+  symbol: string;
+  name: string;
+  market: string;
+  price: number;
+  changePct: number;
+  volRatio: number;
+  tlVol: number;
+  tlAvg?: number;
+  rsi: number | null;
+  dipBarsAgo?: number;
+  vwma?: number | null;
+  superTrendUp: boolean;
+}
+
+export interface BistTaramaResponse {
+  scan: 'hacim' | 'dip';
+  group: string;
+  interval: string;
+  scanned: number;
+  found: number;
+  rows: BistTaramaRow[];
+  updatedAt: string;
+}

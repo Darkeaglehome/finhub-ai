@@ -13,10 +13,12 @@ import {
   Sparkles,
   ListFilter,
   Download,
+  Radar,
 } from 'lucide-react';
 import TradingChart from './components/TradingChart';
 import WatchlistPanel from './components/WatchlistPanel';
 import AIAnalysisPanel from './components/AIAnalysisPanel';
+import TaramaPanel from './components/TaramaPanel';
 import { getCurrencySymbol } from './currency';
 import type {
   IntervalKey,
@@ -103,6 +105,7 @@ export default function App() {
   const [showLinReg, setShowLinReg] = usePersistedState('as.showLinReg', true);
   const [oscillator, setOscillator] = usePersistedState<OscillatorKey>('as.oscillator', 'rsi');
   const [mobileTab, setMobileTab] = useState<'chart' | 'ai' | 'watchlist'>('chart');
+  const [view, setView] = useState<'terminal' | 'taramalar'>('terminal');
   const [installPrompt, setInstallPrompt] = useState<
     (Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }) | null
   >(null);
@@ -292,6 +295,32 @@ export default function App() {
             </div>
           </div>
 
+          {/* Ana sekmeler: Terminal / Taramalar */}
+          <div className="hidden sm:flex items-center bg-[#0f131d] border border-[#2a2e39] rounded-md p-0.5 shrink-0">
+            <button
+              onClick={() => setView('terminal')}
+              className={`flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded transition cursor-pointer ${
+                view === 'terminal'
+                  ? 'bg-[#2962ff] text-white'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <CandlestickChart className="w-3 h-3" />
+              Terminal
+            </button>
+            <button
+              onClick={() => setView('taramalar')}
+              className={`flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded transition cursor-pointer ${
+                view === 'taramalar'
+                  ? 'bg-[#2962ff] text-white'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Radar className="w-3 h-3" />
+              Taramalar
+            </button>
+          </div>
+
           {/* Sembol arama */}
           <div ref={searchBoxRef} className="relative flex-1 min-w-0 sm:flex-none">
             <form onSubmit={handleSearchSubmit} className="flex items-center">
@@ -423,6 +452,7 @@ export default function App() {
       </header>
 
       {/* Grafik Gösterge Araç Çubuğu */}
+      {view === 'terminal' && (
       <div className="shrink-0 bg-[#0f131d] border-b border-[#2a2e39] px-3 py-1.5 flex items-center gap-2 overflow-x-auto text-[11px]">
         <div className="flex items-center gap-1 text-slate-400 mr-1 shrink-0">
           <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -445,8 +475,22 @@ export default function App() {
         <ToggleChip active={showSuperTrend} onClick={() => setShowSuperTrend((v) => !v)} color="emerald" label="SuperTrend" />
         <ToggleChip active={showLinReg} onClick={() => setShowLinReg((v) => !v)} color="blue" label="Lineer Regresyon" />
       </div>
+      )}
 
-      {/* Ana 3 Sütunlu TradingView Yerleşimi (mobilde alt tab bar ile tam ekran sekmeler) */}
+      {/* Taramalar sekmesi: EMA Pro v2 tarama sonuçları */}
+      {view === 'taramalar' ? (
+        <main className="flex-1 min-h-0 p-2 sm:p-2.5 overflow-hidden">
+          <TaramaPanel
+            activeSymbol={symbol}
+            onSelect={(sym) => {
+              setSymbol(sym);
+              setView('terminal');
+              setMobileTab('chart');
+            }}
+          />
+        </main>
+      ) : (
+      /* Ana 3 Sütunlu TradingView Yerleşimi (mobilde alt tab bar ile tam ekran sekmeler) */
       <main className="flex-1 min-h-0 p-2 sm:p-2.5 grid grid-cols-1 lg:grid-cols-[240px_1fr_345px] gap-2.5 overflow-hidden">
         {/* Sol: Watchlist & AI Tarayıcı */}
         <div
@@ -614,35 +658,54 @@ export default function App() {
           )}
         </div>
       </main>
+      )}
 
       {/* Mobil Alt Tab Bar (iOS & Android PWA Native His) */}
-      <nav className="lg:hidden shrink-0 bg-[#131722] border-t border-[#2a2e39] grid grid-cols-3 pb-[env(safe-area-inset-bottom)]">
+      <nav className="lg:hidden shrink-0 bg-[#131722] border-t border-[#2a2e39] grid grid-cols-4 pb-[env(safe-area-inset-bottom)]">
         <button
-          onClick={() => setMobileTab('chart')}
+          onClick={() => {
+            setView('terminal');
+            setMobileTab('chart');
+          }}
           className={`flex flex-col items-center justify-center py-2 text-[10px] font-medium transition cursor-pointer ${
-            mobileTab === 'chart' ? 'text-[#2962ff]' : 'text-slate-400'
+            view === 'terminal' && mobileTab === 'chart' ? 'text-[#2962ff]' : 'text-slate-400'
           }`}
         >
           <CandlestickChart className="w-4 h-4 mb-0.5" />
           Grafik
         </button>
         <button
-          onClick={() => setMobileTab('ai')}
+          onClick={() => {
+            setView('terminal');
+            setMobileTab('ai');
+          }}
           className={`flex flex-col items-center justify-center py-2 text-[10px] font-medium transition cursor-pointer ${
-            mobileTab === 'ai' ? 'text-[#2962ff]' : 'text-slate-400'
+            view === 'terminal' && mobileTab === 'ai' ? 'text-[#2962ff]' : 'text-slate-400'
           }`}
         >
           <Sparkles className="w-4 h-4 mb-0.5" />
           AI Tahmin
         </button>
         <button
-          onClick={() => setMobileTab('watchlist')}
+          onClick={() => {
+            setView('terminal');
+            setMobileTab('watchlist');
+          }}
           className={`flex flex-col items-center justify-center py-2 text-[10px] font-medium transition cursor-pointer ${
-            mobileTab === 'watchlist' ? 'text-[#2962ff]' : 'text-slate-400'
+            view === 'terminal' && mobileTab === 'watchlist' ? 'text-[#2962ff]' : 'text-slate-400'
           }`}
         >
           <ListFilter className="w-4 h-4 mb-0.5" />
           Piyasa
+        </button>
+        <button
+          onClick={() => setView('taramalar')}
+          className={`flex flex-col items-center justify-center py-2 text-[10px] font-medium transition cursor-pointer ${
+            view === 'taramalar' ? 'text-[#2962ff]' : 'text-slate-400'
+          }`}
+        >
+          <Radar className="w-4 h-4 mb-0.5" />
+          Taramalar
         </button>
       </nav>
     </div>

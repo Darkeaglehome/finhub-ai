@@ -13,6 +13,8 @@ import {
   saveCustomWatchlist,
 } from './data-store.mjs';
 import { SYMBOL_GROUPS, WATCHLIST } from './catalog.mjs';
+import { scanEmaProPool, sortEmaProRows, scanTaramaPool, sortByVolRatio } from './ema-pro-scan.mjs';
+import { BIST_GROUPS } from './bist-groups.mjs';
 import { getSymbolDirectory, searchSymbolDirectory } from './symbol-directory.mjs';
 import { getBistDirectory, searchBistDirectory } from './bist-directory.mjs';
 import { getCryptoDirectory } from './crypto-directory.mjs';
@@ -706,6 +708,125 @@ async function getVolumeSurgeScan(marketRaw, intervalRaw) {
 app.get('/api/volume-surge', async (req, res) => {
   try {
     const data = await getVolumeSurgeScan(req.query.market, req.query.interval);
+    res.json(data);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// EMA Pro v2 taraması (tatrama.txt): tüm piyasaları tarar, AL/SAT/STOP/POZİSYON listeler
+const emaProScanCache = new Map();
+const EMA_PRO_MARKETS = [
+  'all',
+  'bist30',
+  'bist100',
+  'bist500',
+  'bist',
+  'stocks',
+  'etf',
+  'global',
+  'crypto',
+  'custom',
+  ...Object.keys(SYMBOL_GROUPS),
+];
+
+async function getEmaProScanPool(marketRaw) {
+  const market = EMA_PRO_MARKETS.includes(marketRaw) ? marketRaw : 'all';
+  const bistDir = await getBistDirectory(SYMBOL_GROUPS.bist);
+  const crypto = (await getCryptoDirectory()).map((it) => ({ ...it, market: 'KRİPTO' }));
+  let pool;
+  if (market === 'all') pool = [...bistDir.groups.all, ...WATCHLIST, ...crypto];
+  else if (market === 'bist30') pool = bistDir.groups.xu030;
+  else if (market === 'bist100') pool = bistDir.groups.xu100;
+  else if (market === 'bist500') pool = bistDir.groups.xu500;
+  else if (market === 'bist') pool = bistDir.groups.all;
+  else if (market === 'global') pool = [...SYMBOL_GROUPS.stocks, ...SYMBOL_GROUPS.global];
+  else if (market === 'crypto') pool = crypto;
+  else if (market === 'custom') pool = await loadCustomWatchlist();
+  else pool = SYMBOL_GROUPS[market] || SYMBOL_GROUPS.stocks;
+
+  const seen = new Set();
+  const unique = pool.filter((it) => (seen.has(it.symbol) ? false : (seen.add(it.symbol), true)));
+  return { market, unique };
+}
+
+app.get('/api/tarama/ema-pro', async (req, res) => {
+  try {
+    const { market, unique } = await getEmaProScanPool(req.query.market || 'all');
+    const force = req.query.refresh === '1';
+    const cacheKey = `ema-pro:${market}`;
+    const cached = emaProScanCache.get(cacheKey);
+    if (!force && cached && Date.now() - cached.ts < 180_000) {
+      return res.json(cached.payload);
+    }
+    const rows = await scanEmaProPool(unique, fetchYahooCandles);
+    const payload = {
+      market,
+      interval: '1d',
+      scanned: unique.length,
+      analyzed: rows.length,
+      rows: sortEmaProRows(rows),
+      updatedAt: new Date().toISOString(),
+    };
+    emaProScanCache.set(cacheKey, { ts: Date.now(), payload });
+    res.json(payload);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Hacim Taraması ve Dip Taraması: BIST 16 grup (Hacim_tarama.txt / dip_tarama.txt)
+async function getBistTaramaPool(groupRaw) {
+  const raw = String(groupRaw || 'all');
+  const idx = /^([1-9]|1[0-6])$/.test(raw) ? Number(raw) - 1 : -1;
+  const codes = idx >= 0 && idx < BIST_GROUPS.length ? BIST_GROUPS[idx] : BIST_GROUPS.flat();
+  const group = idx >= 0 ? String(idx + 1) : 'all';
+  let nameByCode = new Map();
+  try {
+    const dir = await getBistDirectory(SYMBOL_GROUPS.bist);
+    nameByCode = new Map((dir.groups.all || []).map((it) => [it.symbol.replace(/\.IS$/, ''), it.name]));
+  } catch {
+    // dizin alınamazsa kod adı kullanılır
+  }
+  const items = codes.map((code) => ({
+    symbol: `${code}.IS`,
+    name: nameByCode.get(code) || code,
+    market: 'BIST',
+  }));
+  return { group, items };
+}
+
+async function getBistTaramaScan(kind, groupRaw, force = false) {
+  const { group, items } = await getBistTaramaPool(groupRaw);
+  const cacheKey = `${kind}:${group}`;
+  const cached = emaProScanCache.get(cacheKey);
+  if (!force && cached && Date.now() - cached.ts < 180_000) return cached.payload;
+  const rows = await scanTaramaPool(items, fetchYahooCandles, kind);
+  const payload = {
+    scan: kind,
+    group,
+    interval: '1d',
+    scanned: items.length,
+    found: rows.length,
+    rows: sortByVolRatio(rows),
+    updatedAt: new Date().toISOString(),
+  };
+  emaProScanCache.set(cacheKey, { ts: Date.now(), payload });
+  return payload;
+}
+
+app.get('/api/tarama/hacim', async (req, res) => {
+  try {
+    const data = await getBistTaramaScan('hacim', req.query.group, req.query.refresh === '1');
+    res.json(data);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/tarama/dip', async (req, res) => {
+  try {
+    const data = await getBistTaramaScan('dip', req.query.group, req.query.refresh === '1');
     res.json(data);
   } catch (err) {
     res.status(500).json({ error: err.message });

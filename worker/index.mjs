@@ -13,6 +13,8 @@ import {
   saveCustomWatchlist,
 } from '../server/data-store.mjs';
 import { SYMBOL_GROUPS, WATCHLIST } from '../server/catalog.mjs';
+import { scanEmaProPool, sortEmaProRows, scanTaramaPool, sortByVolRatio } from '../server/ema-pro-scan.mjs';
+import { BIST_GROUPS } from '../server/bist-groups.mjs';
 import { getSymbolDirectory, searchSymbolDirectory } from '../server/symbol-directory.mjs';
 import { getBistDirectory, searchBistDirectory } from '../server/bist-directory.mjs';
 import { getCryptoDirectory } from '../server/crypto-directory.mjs';
@@ -104,6 +106,39 @@ const memCooldownMs = {
 };
 const memCache = new Map();
 const volumeScanCache = new Map();
+const emaProScanCache = new Map();
+const EMA_PRO_MARKETS = [
+  'all',
+  'bist30',
+  'bist100',
+  'bist500',
+  'bist',
+  'stocks',
+  'etf',
+  'global',
+  'crypto',
+  'custom',
+  ...Object.keys(SYMBOL_GROUPS),
+];
+
+async function getEmaProScanPool(marketRaw) {
+  const market = EMA_PRO_MARKETS.includes(marketRaw) ? marketRaw : 'all';
+  const bistDir = await getBistDirectory(SYMBOL_GROUPS.bist);
+  const crypto = (await getCryptoDirectory()).map((it) => ({ ...it, market: 'KRİPTO' }));
+  let pool;
+  if (market === 'all') pool = [...bistDir.groups.all, ...WATCHLIST, ...crypto];
+  else if (market === 'bist30') pool = bistDir.groups.xu030;
+  else if (market === 'bist100') pool = bistDir.groups.xu100;
+  else if (market === 'bist500') pool = bistDir.groups.xu500;
+  else if (market === 'bist') pool = bistDir.groups.all;
+  else if (market === 'global') pool = [...SYMBOL_GROUPS.stocks, ...SYMBOL_GROUPS.global];
+  else if (market === 'crypto') pool = crypto;
+  else if (market === 'custom') pool = await loadCustomWatchlist();
+  else pool = SYMBOL_GROUPS[market] || SYMBOL_GROUPS.stocks;
+  const seen = new Set();
+  const unique = pool.filter((it) => (seen.has(it.symbol) ? false : (seen.add(it.symbol), true)));
+  return { market, unique };
+}
 
 function seededRandom(seedStr) {
   let h = 2166136261 >>> 0;
@@ -678,6 +713,63 @@ async function handleApi(request, url) {
   if (p === '/api/volume-surge' && method === 'GET') {
     const data = await getVolumeSurgeScan(url.searchParams.get('market'), url.searchParams.get('interval'));
     return json(data);
+  }
+
+  if (p === '/api/tarama/ema-pro' && method === 'GET') {
+    const { market, unique } = await getEmaProScanPool(url.searchParams.get('market') || 'all');
+    const force = url.searchParams.get('refresh') === '1';
+    const cacheKey = `ema-pro:${market}`;
+    const cached = emaProScanCache.get(cacheKey);
+    if (!force && cached && Date.now() - cached.ts < 180_000) {
+      return json(cached.payload);
+    }
+    const rows = await scanEmaProPool(unique, fetchYahooCandles);
+    const payload = {
+      market,
+      interval: '1d',
+      scanned: unique.length,
+      analyzed: rows.length,
+      rows: sortEmaProRows(rows),
+      updatedAt: new Date().toISOString(),
+    };
+    emaProScanCache.set(cacheKey, { ts: Date.now(), payload });
+    return json(payload);
+  }
+
+  if ((p === '/api/tarama/hacim' || p === '/api/tarama/dip') && method === 'GET') {
+    const kind = p.endsWith('/hacim') ? 'hacim' : 'dip';
+    const rawGroup = String(url.searchParams.get('group') || 'all');
+    const idx = /^([1-9]|1[0-6])$/.test(rawGroup) ? Number(rawGroup) - 1 : -1;
+    const codes = idx >= 0 && idx < BIST_GROUPS.length ? BIST_GROUPS[idx] : BIST_GROUPS.flat();
+    const group = idx >= 0 ? String(idx + 1) : 'all';
+    let nameByCode = new Map();
+    try {
+      const dir = await getBistDirectory(SYMBOL_GROUPS.bist);
+      nameByCode = new Map((dir.groups.all || []).map((it) => [it.symbol.replace(/\.IS$/, ''), it.name]));
+    } catch {
+      // ignore
+    }
+    const items = codes.map((code) => ({
+      symbol: `${code}.IS`,
+      name: nameByCode.get(code) || code,
+      market: 'BIST',
+    }));
+    const cacheKey = `${kind}:${group}`;
+    const cached = emaProScanCache.get(cacheKey);
+    const force = url.searchParams.get('refresh') === '1';
+    if (!force && cached && Date.now() - cached.ts < 180_000) return json(cached.payload);
+    const rows = await scanTaramaPool(items, fetchYahooCandles, kind);
+    const payload = {
+      scan: kind,
+      group,
+      interval: '1d',
+      scanned: items.length,
+      found: rows.length,
+      rows: sortByVolRatio(rows),
+      updatedAt: new Date().toISOString(),
+    };
+    emaProScanCache.set(cacheKey, { ts: Date.now(), payload });
+    return json(payload);
   }
 
   if (p === '/api/symbols/search' && method === 'GET') {
