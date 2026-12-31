@@ -6,3 +6,4 @@ server/cache/
 .env
 .env.*
 tumhisse.xlsx
+token.txt
