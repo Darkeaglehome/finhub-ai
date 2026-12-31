@@ -812,7 +812,7 @@ app.get('/api/tarama/ema-pro', async (req, res) => {
 });
 
 // Hacim Patlaması ve Dip Taraması: piyasa seçimi (Tüm Piyasalar, BIST Tümü, BIST 30...) + Dip için BIST 16 grup
-const TARAMA_MARKETS = ['all', 'bist', 'bist30', 'bist100', 'bist500', 'stocks', 'etf', 'global', 'crypto', 'custom'];
+const TARAMA_MARKETS = ['all', 'bist', 'bist30', 'bist100', 'bist500', 'stocks', 'etf', 'global', 'crypto', 'commodities', 'custom'];
 
 async function getBistTaramaPool(groupRaw, useGroup = false, marketRaw = 'bist') {
   const market = TARAMA_MARKETS.includes(marketRaw) ? marketRaw : 'bist';
@@ -853,7 +853,7 @@ async function getBistTaramaPool(groupRaw, useGroup = false, marketRaw = 'bist')
 
 async function getBistTaramaScan(kind, groupRaw, force = false, query = {}) {
   // Hacim Patlaması grup seçmez; tüm BIST'i tek seferde tarar. Dip için grup seçilebilir.
-  const { market, group, items } = await getBistTaramaPool(groupRaw, kind === 'dip', query.market || 'bist');
+  const { market, group, items } = await getBistTaramaPool(groupRaw, kind === 'dip', query.market || 'all');
   const { offset, limit } = parseChunkRange(query, items.length);
   const slice = items.slice(offset, offset + limit);
   const cacheKey = `${kind}:${market}:${group}:${offset}:${limit}`;

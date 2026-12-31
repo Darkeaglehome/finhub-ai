@@ -775,9 +775,9 @@ async function handleApi(request, url) {
 
   if ((p === '/api/tarama/hacim' || p === '/api/tarama/dip') && method === 'GET') {
     const kind = p.endsWith('/hacim') ? 'hacim' : 'dip';
-    const TARAMA_MARKETS = ['all', 'bist', 'bist30', 'bist100', 'bist500', 'stocks', 'etf', 'global', 'crypto', 'custom'];
-    const marketRaw = url.searchParams.get('market') || 'bist';
-    const market = TARAMA_MARKETS.includes(marketRaw) ? marketRaw : 'bist';
+    const TARAMA_MARKETS = ['all', 'bist', 'bist30', 'bist100', 'bist500', 'stocks', 'etf', 'global', 'crypto', 'commodities', 'custom'];
+    const marketRaw = url.searchParams.get('market') || 'all';
+    const market = TARAMA_MARKETS.includes(marketRaw) ? marketRaw : 'all';
     const rawGroup = String(url.searchParams.get('group') || 'all');
     // Hacim Patlaması her zaman tüm BIST hisselerini tarar; Dip için grup seçilebilir.
     const idx = kind === 'dip' && market === 'bist' && /^([1-9]|1[0-6])$/.test(rawGroup) ? Number(rawGroup) - 1 : -1;

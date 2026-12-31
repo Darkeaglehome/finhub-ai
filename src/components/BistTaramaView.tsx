@@ -37,6 +37,7 @@ const MARKETS: { key: string; label: string }[] = [
   { key: 'etf', label: 'ETF' },
   { key: 'global', label: 'Global' },
   { key: 'crypto', label: 'Kripto' },
+  { key: 'commodities', label: 'Emtia' },
   { key: 'custom', label: 'Listem' },
 ];
 
@@ -78,7 +79,7 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
   const meta = SCAN_META[kind];
   const Icon = meta.icon;
   const [group, setGroup] = useState('all');
-  const [market, setMarket] = useState('bist');
+  const [market, setMarket] = useState('all');
   const [data, setData] = useState<BistTaramaResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
