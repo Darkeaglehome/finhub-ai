@@ -20,6 +20,14 @@ import type {
   WatchlistItem,
 } from '../types';
 import { getCurrencySymbol } from '../currency';
+import { runChunkedScan } from '../scanChunks';
+
+function sortSurgeRows(rows: VolumeSurgeItem[]) {
+  return [...rows].sort((a, b) => {
+    if (b.volRatio !== a.volRatio) return b.volRatio - a.volRatio;
+    return b.force - a.force;
+  });
+}
 
 interface WatchlistPanelProps {
   items: WatchlistItem[];
@@ -74,6 +82,8 @@ export default function WatchlistPanel({
   const [surgeLoading, setSurgeLoading] = useState(false);
   const [surgeError, setSurgeError] = useState<string | null>(null);
   const [surgeUpdatedAt, setSurgeUpdatedAt] = useState<string | null>(null);
+  const [surgeProgress, setSurgeProgress] = useState<{ done: number; total: number } | null>(null);
+  const [surgeWarning, setSurgeWarning] = useState<string | null>(null);
 
   const trimmedQuery = query.trim();
 
@@ -104,15 +114,26 @@ export default function WatchlistPanel({
     };
   }, [trimmedQuery]);
 
-  const fetchSurge = useCallback(async (market: WatchlistGroup) => {
+  const fetchSurge = useCallback(async (market: WatchlistGroup, force = false) => {
     setSurgeLoading(true);
     setSurgeError(null);
+    setSurgeWarning(null);
+    setSurgeProgress(null);
     try {
-      const res = await fetch(`/api/volume-surge?market=${encodeURIComponent(market)}&interval=1d`);
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Hacim taraması başarısız');
-      setSurgeItems(Array.isArray(data.surges) ? data.surges : []);
-      setSurgeUpdatedAt(data.updatedAt || null);
+      const res = await runChunkedScan<VolumeSurgeItem>({
+        url: '/api/volume-surge',
+        param: 'market',
+        value: market,
+        rowsKey: 'surges',
+        refresh: force,
+        sort: sortSurgeRows,
+        onProgress: ({ done, total }) => setSurgeProgress({ done, total }),
+      });
+      setSurgeItems(res.rows);
+      setSurgeUpdatedAt(res.updatedAt);
+      if (res.failed > 0) {
+        setSurgeWarning(`${res.failed} parça taranamadı; Yenile'ye basın.`);
+      }
     } catch (err) {
       setSurgeError(err instanceof Error ? err.message : 'Bağlantı hatası');
     } finally {
@@ -399,9 +420,15 @@ export default function WatchlistPanel({
                   <Flame className="w-3 h-3 text-orange-400" />
                   <span className="font-semibold text-orange-300">{activeGroupLabel}</span>
                   <span>taranıyor</span>
+                  {surgeLoading && surgeProgress && (
+                    <span className="font-mono">
+                      {surgeProgress.done} / {surgeProgress.total}
+                    </span>
+                  )}
+                  {surgeWarning && <span className="text-amber-400">{surgeWarning}</span>}
                 </div>
                 <button
-                  onClick={() => fetchSurge(group)}
+                  onClick={() => fetchSurge(group, true)}
                   title="Hacim taramasını yenile"
                   className="p-1 rounded hover:bg-[#1e222d] text-slate-400 hover:text-white cursor-pointer"
                 >
@@ -416,6 +443,7 @@ export default function WatchlistPanel({
                   <div className="p-4 space-y-2.5">
                     <div className="text-[10px] text-orange-300/90">
                       {activeGroupLabel} hacim artışı için taranıyor...
+                      {surgeProgress ? ` (${surgeProgress.done} / ${surgeProgress.total})` : ''}
                     </div>
                     {Array.from({ length: 6 }).map((_, i) => (
                       <div key={i} className="h-14 rounded bg-[#1e222d] animate-pulse" />

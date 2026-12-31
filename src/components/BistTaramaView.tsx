@@ -9,6 +9,14 @@ import {
 } from 'lucide-react';
 import type { BistTaramaResponse, BistTaramaRow } from '../types';
 import { getCurrencySymbol } from '../currency';
+import { runChunkedScan } from '../scanChunks';
+
+function sortBistRows(rows: BistTaramaRow[]) {
+  return [...rows].sort((a, b) => {
+    if (b.volRatio !== a.volRatio) return b.volRatio - a.volRatio;
+    return (b.tlVol || 0) - (a.tlVol || 0);
+  });
+}
 
 interface BistTaramaViewProps {
   kind: 'hacim' | 'dip';
@@ -57,19 +65,37 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
   const [data, setData] = useState<BistTaramaResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [query, setQuery] = useState('');
 
   const fetchScan = useCallback(
     async (g: string, force = false) => {
       setLoading(true);
       setError(null);
+      setWarning(null);
+      setProgress(null);
       try {
-        const qs = new URLSearchParams({ group: g });
-        if (force) qs.set('refresh', '1');
-        const res = await fetch(`/api/tarama/${kind}?${qs.toString()}`);
-        const j = await res.json();
-        if (!res.ok) throw new Error(j.error || 'Tarama başarısız');
-        setData(j as BistTaramaResponse);
+        const res = await runChunkedScan<BistTaramaRow>({
+          url: `/api/tarama/${kind}`,
+          param: 'group',
+          value: g,
+          refresh: force,
+          sort: sortBistRows,
+          onProgress: ({ done, total }) => setProgress({ done, total }),
+        });
+        setData({
+          scan: kind,
+          group: g,
+          interval: '1d',
+          scanned: res.scanned,
+          found: res.rows.length,
+          rows: res.rows,
+          updatedAt: res.updatedAt || new Date().toISOString(),
+        } as BistTaramaResponse);
+        if (res.failed > 0) {
+          setWarning(`${res.failed} parça taranamadı; eksik hisseler için Yenile'ye basın.`);
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Bağlantı hatası');
       } finally {
@@ -145,8 +171,14 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
             Grup: <span className="text-slate-200 font-semibold">{activeGroupLabel}</span>
           </span>
           <span>
-            Taranan: <span className="text-slate-200 font-mono">{data?.scanned ?? '-'}</span>
+            Taranan:{' '}
+            <span className="text-slate-200 font-mono">
+              {loading && progress
+                ? `${progress.done} / ${progress.total}`
+                : data?.scanned ?? '-'}
+            </span>
           </span>
+          {warning && <span className="text-amber-400">{warning}</span>}
           <span>
             Bulunan: <span className="text-slate-200 font-mono">{data?.found ?? '-'}</span>
           </span>
@@ -189,7 +221,7 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
           <div className="p-4 space-y-2.5">
             <div className="text-[11px] text-slate-300/90 flex items-center gap-1.5">
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              {activeGroupLabel} taranıyor...
+              {activeGroupLabel} taranıyor...{progress ? ` (${progress.done} / ${progress.total})` : ''}
             </div>
             {Array.from({ length: 8 }).map((_, i) => (
               <div key={i} className="h-16 rounded bg-[#1e222d] animate-pulse" />

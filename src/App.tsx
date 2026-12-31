@@ -154,18 +154,39 @@ export default function App() {
 
   const fetchWatchlist = useCallback(async (iv: IntervalKey, grp: WatchlistGroup) => {
     setLoadingWatchlist(true);
-    try {
-      const res = await fetch(
-        `/api/watchlist?interval=${encodeURIComponent(iv)}&group=${encodeURIComponent(grp)}`
-      );
+    const CHUNK = 8;
+    const buildUrl = (offset: number, limit: number) =>
+      `/api/watchlist?interval=${encodeURIComponent(iv)}&group=${encodeURIComponent(grp)}&offset=${offset}&limit=${limit}`;
+    const fetchChunk = async (offset: number, limit: number) => {
+      const res = await fetch(buildUrl(offset, limit));
       const data = await res.json();
-      if (res.ok && Array.isArray(data.items)) {
-        setWatchlist(data.items);
-      } else {
-        setWatchlist([]);
-      }
+      if (!res.ok || !Array.isArray(data.items)) throw new Error(data.error || 'Liste alınamadı');
+      return data as { items: WatchlistItem[]; total?: number };
+    };
+    try {
+      const first = await fetchChunk(0, CHUNK);
+      const total = first.total ?? first.items.length;
+      const items: WatchlistItem[] = [...first.items];
+      const offsets: number[] = [];
+      for (let off = CHUNK; off < total; off += CHUNK) offsets.push(off);
+      let idx = 0;
+      await Promise.all(
+        Array.from({ length: Math.min(4, offsets.length) }, async () => {
+          while (idx < offsets.length) {
+            const off = offsets[idx++];
+            const limit = Math.min(CHUNK, total - off);
+            try {
+              const part = await fetchChunk(off, limit);
+              items.push(...part.items);
+            } catch {
+              // eksik parça atlanır, diğerleri yüklenmeye devam eder
+            }
+          }
+        })
+      );
+      setWatchlist(items);
     } catch {
-      // ignore
+      setWatchlist([]);
     } finally {
       setLoadingWatchlist(false);
     }

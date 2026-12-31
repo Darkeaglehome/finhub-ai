@@ -558,7 +558,7 @@ async function scanVolumeSurge(symbols, interval) {
   return rows.filter(Boolean);
 }
 
-async function getVolumeSurgeScan(marketRaw, intervalRaw) {
+async function getVolumeSurgeScan(marketRaw, intervalRaw, params = null) {
   const interval = INTERVAL_CONFIG[intervalRaw] ? intervalRaw : '1d';
   const VALID_MARKETS = [
     'bist30',
@@ -577,9 +577,6 @@ async function getVolumeSurgeScan(marketRaw, intervalRaw) {
     'all',
   ];
   const market = VALID_MARKETS.includes(marketRaw) ? marketRaw : 'bist30';
-  const cacheKey = `${market}:${interval}`;
-  const cached = volumeScanCache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < 180_000) return cached.payload;
 
   const bistDir = await getBistDirectory(SYMBOL_GROUPS.bist);
   let pool;
@@ -595,8 +592,16 @@ async function getVolumeSurgeScan(marketRaw, intervalRaw) {
 
   const seen = new Set();
   const uniquePool = pool.filter((it) => (seen.has(it.symbol) ? false : (seen.add(it.symbol), true)));
+  const offsetRaw = Number(params?.get('offset'));
+  const limitRaw = Number(params?.get('limit'));
+  const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.floor(limitRaw), 40) : uniquePool.length;
+  const offset = Number.isFinite(offsetRaw) && offsetRaw > 0 ? Math.floor(offsetRaw) : 0;
+  const cacheKey = `${market}:${interval}:${offset}:${limit}`;
+  const cached = volumeScanCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < 180_000) return cached.payload;
+  const slice = uniquePool.slice(offset, offset + limit);
 
-  const all = await scanVolumeSurge(uniquePool, interval);
+  const all = await scanVolumeSurge(slice, interval);
   const surges = all
     .filter((it) => it.volRatio >= 1.2 && it.volume > 0)
     .sort((a, b) => {
@@ -607,7 +612,10 @@ async function getVolumeSurgeScan(marketRaw, intervalRaw) {
   const payload = {
     market,
     interval,
-    scanned: uniquePool.length,
+    total: uniquePool.length,
+    offset,
+    limit,
+    scanned: slice.length,
     surges,
     updatedAt: new Date().toISOString(),
   };
@@ -631,9 +639,14 @@ async function handleApi(request, url) {
     const interval = INTERVAL_CONFIG[url.searchParams.get('interval')] ? url.searchParams.get('interval') : '1d';
     const g = url.searchParams.get('group');
     const group = VALID_GROUPS.includes(g) ? g : 'stocks';
-    const sourceItems = await getGroupItems(group);
+    const allSourceItems = await getGroupItems(group);
+    const offsetRaw = Number(url.searchParams.get('offset'));
+    const limitRaw = Number(url.searchParams.get('limit'));
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.floor(limitRaw), 40) : allSourceItems.length;
+    const offset = Number.isFinite(offsetRaw) && offsetRaw > 0 ? Math.floor(offsetRaw) : 0;
+    const sourceItems = allSourceItems.slice(offset, offset + limit);
     if (group === 'bist500') {
-      const cacheKey = `bist500-watch:${interval}`;
+      const cacheKey = `bist500-watch:${interval}:${offset}:${limit}`;
       const cached = volumeScanCache.get(cacheKey);
       let rows;
       if (cached && Date.now() - cached.ts < 180_000) {
@@ -675,7 +688,15 @@ async function handleApi(request, url) {
           source: 'yahoo-live',
         };
       });
-      return json({ interval, group, items, updatedAt: new Date().toISOString() });
+      return json({
+        interval,
+        group,
+        total: allSourceItems.length,
+        offset,
+        limit,
+        items,
+        updatedAt: new Date().toISOString(),
+      });
     }
     const items = await mapLimit(sourceItems, 8, async (item) => {
       try {
@@ -707,27 +728,43 @@ async function handleApi(request, url) {
         };
       }
     });
-    return json({ interval, group, items, updatedAt: new Date().toISOString() });
+    return json({
+      interval,
+      group,
+      total: allSourceItems.length,
+      offset,
+      limit,
+      items,
+      updatedAt: new Date().toISOString(),
+    });
   }
 
   if (p === '/api/volume-surge' && method === 'GET') {
-    const data = await getVolumeSurgeScan(url.searchParams.get('market'), url.searchParams.get('interval'));
+    const data = await getVolumeSurgeScan(url.searchParams.get('market'), url.searchParams.get('interval'), url.searchParams);
     return json(data);
   }
 
   if (p === '/api/tarama/ema-pro' && method === 'GET') {
     const { market, unique } = await getEmaProScanPool(url.searchParams.get('market') || 'all');
     const force = url.searchParams.get('refresh') === '1';
-    const cacheKey = `ema-pro:${market}`;
+    const limitRaw = Number(url.searchParams.get('limit'));
+    const offsetRaw = Number(url.searchParams.get('offset'));
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.floor(limitRaw), 40) : unique.length;
+    const offset = Number.isFinite(offsetRaw) && offsetRaw > 0 ? Math.floor(offsetRaw) : 0;
+    const slice = unique.slice(offset, offset + limit);
+    const cacheKey = `ema-pro:${market}:${offset}:${limit}`;
     const cached = emaProScanCache.get(cacheKey);
     if (!force && cached && Date.now() - cached.ts < 180_000) {
       return json(cached.payload);
     }
-    const rows = await scanEmaProPool(unique, fetchYahooCandles);
+    const rows = await scanEmaProPool(slice, fetchYahooCandles);
     const payload = {
       market,
       interval: '1d',
-      scanned: unique.length,
+      total: unique.length,
+      offset,
+      limit,
+      scanned: slice.length,
       analyzed: rows.length,
       rows: sortEmaProRows(rows),
       updatedAt: new Date().toISOString(),
@@ -749,12 +786,17 @@ async function handleApi(request, url) {
     } catch {
       // ignore
     }
-    const items = codes.map((code) => ({
+    const allItems = codes.map((code) => ({
       symbol: `${code}.IS`,
       name: nameByCode.get(code) || code,
       market: 'BIST',
     }));
-    const cacheKey = `${kind}:${group}`;
+    const limitRaw = Number(url.searchParams.get('limit'));
+    const offsetRaw = Number(url.searchParams.get('offset'));
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.floor(limitRaw), 40) : allItems.length;
+    const offset = Number.isFinite(offsetRaw) && offsetRaw > 0 ? Math.floor(offsetRaw) : 0;
+    const items = allItems.slice(offset, offset + limit);
+    const cacheKey = `${kind}:${group}:${offset}:${limit}`;
     const cached = emaProScanCache.get(cacheKey);
     const force = url.searchParams.get('refresh') === '1';
     if (!force && cached && Date.now() - cached.ts < 180_000) return json(cached.payload);
@@ -763,6 +805,9 @@ async function handleApi(request, url) {
       scan: kind,
       group,
       interval: '1d',
+      total: allItems.length,
+      offset,
+      limit,
       scanned: items.length,
       found: rows.length,
       rows: sortByVolRatio(rows),

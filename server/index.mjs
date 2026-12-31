@@ -535,10 +535,12 @@ app.get('/api/watchlist', async (req, res) => {
   try {
     const interval = INTERVAL_CONFIG[req.query.interval] ? req.query.interval : '1d';
     const group = VALID_GROUPS.includes(req.query.group) ? req.query.group : 'stocks';
-    const sourceItems = await getGroupItems(group);
+    const allSourceItems = await getGroupItems(group);
+    const { offset, limit } = parseChunkRange(req.query, allSourceItems.length);
+    const sourceItems = allSourceItems.slice(offset, offset + limit);
     // BIST 500: 500 sembolün tamamı için hızlı tarama (hacim + momentum + yön tahmini)
     if (group === 'bist500') {
-      const cacheKey = `bist500-watch:${interval}`;
+      const cacheKey = `bist500-watch:${interval}:${offset}:${limit}`;
       const cached = volumeScanCache.get(cacheKey);
       let rows;
       if (cached && Date.now() - cached.ts < 180_000) {
@@ -580,7 +582,15 @@ app.get('/api/watchlist', async (req, res) => {
           source: 'yahoo-live',
         };
       });
-      return res.json({ interval, group, items, updatedAt: new Date().toISOString() });
+      return res.json({
+        interval,
+        group,
+        total: allSourceItems.length,
+        offset,
+        limit,
+        items,
+        updatedAt: new Date().toISOString(),
+      });
     }
     const items = await mapLimit(sourceItems, 8, async (item) => {
       try {
@@ -612,7 +622,15 @@ app.get('/api/watchlist', async (req, res) => {
         };
       }
     });
-    res.json({ interval, group, items, updatedAt: new Date().toISOString() });
+    res.json({
+      interval,
+      group,
+      total: allSourceItems.length,
+      offset,
+      limit,
+      items,
+      updatedAt: new Date().toISOString(),
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -647,7 +665,7 @@ async function scanVolumeSurge(symbols, interval) {
   return rows.filter(Boolean);
 }
 
-async function getVolumeSurgeScan(marketRaw, intervalRaw) {
+async function getVolumeSurgeScan(marketRaw, intervalRaw, query = {}) {
   const interval = INTERVAL_CONFIG[intervalRaw] ? intervalRaw : '1d';
   const VALID_MARKETS = [
     'bist30',
@@ -666,9 +684,6 @@ async function getVolumeSurgeScan(marketRaw, intervalRaw) {
     'all',
   ];
   const market = VALID_MARKETS.includes(marketRaw) ? marketRaw : 'bist30';
-  const cacheKey = `${market}:${interval}`;
-  const cached = volumeScanCache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < 180_000) return cached.payload;
 
   const bistDir = await getBistDirectory(SYMBOL_GROUPS.bist);
   let pool;
@@ -685,8 +700,13 @@ async function getVolumeSurgeScan(marketRaw, intervalRaw) {
   // Aynı sembol iki kez gelmesin
   const seen = new Set();
   const uniquePool = pool.filter((it) => (seen.has(it.symbol) ? false : (seen.add(it.symbol), true)));
+  const { offset, limit } = parseChunkRange(query, uniquePool.length);
+  const cacheKey = `${market}:${interval}:${offset}:${limit}`;
+  const cached = volumeScanCache.get(cacheKey);
+  if (query.refresh !== '1' && cached && Date.now() - cached.ts < 180_000) return cached.payload;
+  const slice = uniquePool.slice(offset, offset + limit);
 
-  const all = await scanVolumeSurge(uniquePool, interval);
+  const all = await scanVolumeSurge(slice, interval);
   const surges = all
     .filter((it) => it.volRatio >= 1.2 && it.volume > 0)
     .sort((a, b) => {
@@ -697,7 +717,10 @@ async function getVolumeSurgeScan(marketRaw, intervalRaw) {
   const payload = {
     market,
     interval,
-    scanned: uniquePool.length,
+    total: uniquePool.length,
+    offset,
+    limit,
+    scanned: slice.length,
     surges,
     updatedAt: new Date().toISOString(),
   };
@@ -707,7 +730,7 @@ async function getVolumeSurgeScan(marketRaw, intervalRaw) {
 
 app.get('/api/volume-surge', async (req, res) => {
   try {
-    const data = await getVolumeSurgeScan(req.query.market, req.query.interval);
+    const data = await getVolumeSurgeScan(req.query.market, req.query.interval, req.query);
     res.json(data);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -750,20 +773,33 @@ async function getEmaProScanPool(marketRaw) {
   return { market, unique };
 }
 
+function parseChunkRange(query, poolLength) {
+  const limitRaw = Number(query.limit);
+  const offsetRaw = Number(query.offset);
+  const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.floor(limitRaw), 40) : poolLength;
+  const offset = Number.isFinite(offsetRaw) && offsetRaw > 0 ? Math.floor(offsetRaw) : 0;
+  return { offset, limit };
+}
+
 app.get('/api/tarama/ema-pro', async (req, res) => {
   try {
     const { market, unique } = await getEmaProScanPool(req.query.market || 'all');
     const force = req.query.refresh === '1';
-    const cacheKey = `ema-pro:${market}`;
+    const { offset, limit } = parseChunkRange(req.query, unique.length);
+    const slice = unique.slice(offset, offset + limit);
+    const cacheKey = `ema-pro:${market}:${offset}:${limit}`;
     const cached = emaProScanCache.get(cacheKey);
     if (!force && cached && Date.now() - cached.ts < 180_000) {
       return res.json(cached.payload);
     }
-    const rows = await scanEmaProPool(unique, fetchYahooCandles);
+    const rows = await scanEmaProPool(slice, fetchYahooCandles);
     const payload = {
       market,
       interval: '1d',
-      scanned: unique.length,
+      total: unique.length,
+      offset,
+      limit,
+      scanned: slice.length,
       analyzed: rows.length,
       rows: sortEmaProRows(rows),
       updatedAt: new Date().toISOString(),
@@ -796,17 +832,22 @@ async function getBistTaramaPool(groupRaw) {
   return { group, items };
 }
 
-async function getBistTaramaScan(kind, groupRaw, force = false) {
+async function getBistTaramaScan(kind, groupRaw, force = false, query = {}) {
   const { group, items } = await getBistTaramaPool(groupRaw);
-  const cacheKey = `${kind}:${group}`;
+  const { offset, limit } = parseChunkRange(query, items.length);
+  const slice = items.slice(offset, offset + limit);
+  const cacheKey = `${kind}:${group}:${offset}:${limit}`;
   const cached = emaProScanCache.get(cacheKey);
   if (!force && cached && Date.now() - cached.ts < 180_000) return cached.payload;
-  const rows = await scanTaramaPool(items, fetchYahooCandles, kind);
+  const rows = await scanTaramaPool(slice, fetchYahooCandles, kind);
   const payload = {
     scan: kind,
     group,
     interval: '1d',
-    scanned: items.length,
+    total: items.length,
+    offset,
+    limit,
+    scanned: slice.length,
     found: rows.length,
     rows: sortByVolRatio(rows),
     updatedAt: new Date().toISOString(),
@@ -817,7 +858,7 @@ async function getBistTaramaScan(kind, groupRaw, force = false) {
 
 app.get('/api/tarama/hacim', async (req, res) => {
   try {
-    const data = await getBistTaramaScan('hacim', req.query.group, req.query.refresh === '1');
+    const data = await getBistTaramaScan('hacim', req.query.group, req.query.refresh === '1', req.query);
     res.json(data);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -826,7 +867,7 @@ app.get('/api/tarama/hacim', async (req, res) => {
 
 app.get('/api/tarama/dip', async (req, res) => {
   try {
-    const data = await getBistTaramaScan('dip', req.query.group, req.query.refresh === '1');
+    const data = await getBistTaramaScan('dip', req.query.group, req.query.refresh === '1', req.query);
     res.json(data);
   } catch (err) {
     res.status(500).json({ error: err.message });

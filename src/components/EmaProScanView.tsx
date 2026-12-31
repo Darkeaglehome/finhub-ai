@@ -12,6 +12,21 @@ import {
 } from 'lucide-react';
 import type { EmaProScanResponse, EmaProScanRow, EmaScanStatus } from '../types';
 import { getCurrencySymbol } from '../currency';
+import { runChunkedScan } from '../scanChunks';
+
+const STATUS_ORDER: Record<string, number> = { AL: 0, SAT: 1, STOP: 2, POZİSYON: 3, NAKİT: 4 };
+
+function sortEmaRows(rows: EmaProScanRow[]) {
+  return [...rows].sort((a, b) => {
+    const sa = STATUS_ORDER[a.status] ?? 9;
+    const sb = STATUS_ORDER[b.status] ?? 9;
+    if (sa !== sb) return sa - sb;
+    const ba = a.lastSignal ? a.lastSignal.barsAgo : 9999;
+    const bb = b.lastSignal ? b.lastSignal.barsAgo : 9999;
+    if (ba !== bb) return ba - bb;
+    return (b.volRatio || 0) - (a.volRatio || 0);
+  });
+}
 
 interface EmaProScanViewProps {
   activeSymbol: string;
@@ -73,19 +88,36 @@ export default function EmaProScanView({ activeSymbol, onSelect }: EmaProScanVie
   const [data, setData] = useState<EmaProScanResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [filter, setFilter] = useState<FilterTab>('SINYAL');
   const [query, setQuery] = useState('');
 
   const fetchScan = useCallback(async (m: string, force = false) => {
     setLoading(true);
     setError(null);
+    setWarning(null);
+    setProgress(null);
     try {
-      const qs = new URLSearchParams({ market: m });
-      if (force) qs.set('refresh', '1');
-      const res = await fetch(`/api/tarama/ema-pro?${qs.toString()}`);
-      const j = await res.json();
-      if (!res.ok) throw new Error(j.error || 'Tarama başarısız');
-      setData(j as EmaProScanResponse);
+      const res = await runChunkedScan<EmaProScanRow>({
+        url: '/api/tarama/ema-pro',
+        param: 'market',
+        value: m,
+        refresh: force,
+        sort: sortEmaRows,
+        onProgress: ({ done, total }) => setProgress({ done, total }),
+      });
+      setData({
+        market: m,
+        interval: '1d',
+        scanned: res.scanned,
+        analyzed: res.analyzed,
+        rows: res.rows,
+        updatedAt: res.updatedAt || new Date().toISOString(),
+      } as EmaProScanResponse);
+      if (res.failed > 0) {
+        setWarning(`${res.failed} parça taranamadı; eksik hisseler için Yenile'ye basın.`);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Bağlantı hatası');
     } finally {
@@ -216,11 +248,17 @@ export default function EmaProScanView({ activeSymbol, onSelect }: EmaProScanVie
             Piyasa: <span className="text-slate-200 font-semibold">{activeMarketLabel}</span>
           </span>
           <span>
-            Taranan: <span className="text-slate-200 font-mono">{data?.scanned ?? '-'}</span>
+            Taranan:{' '}
+            <span className="text-slate-200 font-mono">
+              {loading && progress
+                ? `${progress.done} / ${progress.total}`
+                : data?.scanned ?? '-'}
+            </span>
           </span>
           <span>
             Analiz edilen: <span className="text-slate-200 font-mono">{data?.analyzed ?? '-'}</span>
           </span>
+          {warning && <span className="text-amber-400">{warning}</span>}
           {data?.updatedAt && (
             <span>
               Son tarama:{' '}
@@ -280,6 +318,7 @@ export default function EmaProScanView({ activeSymbol, onSelect }: EmaProScanVie
             <div className="text-[11px] text-[#60a5fa]/90 flex items-center gap-1.5">
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
               {activeMarketLabel} taranıyor, tüm sembollerin günlük mumları çekiliyor...
+              {progress ? ` (${progress.done} / ${progress.total})` : ''}
             </div>
             {Array.from({ length: 8 }).map((_, i) => (
               <div key={i} className="h-16 rounded bg-[#1e222d] animate-pulse" />
