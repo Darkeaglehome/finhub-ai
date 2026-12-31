@@ -811,10 +811,10 @@ app.get('/api/tarama/ema-pro', async (req, res) => {
   }
 });
 
-// Hacim Taraması ve Dip Taraması: BIST 16 grup (Hacim_tarama.txt / dip_tarama.txt)
-async function getBistTaramaPool(groupRaw) {
+// Hacim Patlaması (tüm BIST) ve Dip Taraması (BIST 16 grup)
+async function getBistTaramaPool(groupRaw, forceAll = false) {
   const raw = String(groupRaw || 'all');
-  const idx = /^([1-9]|1[0-6])$/.test(raw) ? Number(raw) - 1 : -1;
+  const idx = !forceAll && /^([1-9]|1[0-6])$/.test(raw) ? Number(raw) - 1 : -1;
   const codes = idx >= 0 && idx < BIST_GROUPS.length ? BIST_GROUPS[idx] : BIST_GROUPS.flat();
   const group = idx >= 0 ? String(idx + 1) : 'all';
   let nameByCode = new Map();
@@ -833,12 +833,14 @@ async function getBistTaramaPool(groupRaw) {
 }
 
 async function getBistTaramaScan(kind, groupRaw, force = false, query = {}) {
-  const { group, items } = await getBistTaramaPool(groupRaw);
+  // Hacim Patlaması her zaman tüm BIST hisselerini tek seferde tarar.
+  const { group, items } = await getBistTaramaPool(groupRaw, kind === 'hacim');
   const { offset, limit } = parseChunkRange(query, items.length);
   const slice = items.slice(offset, offset + limit);
   const cacheKey = `${kind}:${group}:${offset}:${limit}`;
   const cached = emaProScanCache.get(cacheKey);
   if (!force && cached && Date.now() - cached.ts < 180_000) return cached.payload;
+  // Hacim Patlaması tüm BIST'i döndürür; ALIM / SATIŞ patlamaları arayüzde filtrelenir.
   const rows = await scanTaramaPool(slice, fetchYahooCandles, kind);
   const payload = {
     scan: kind,

@@ -1850,6 +1850,58 @@ export function analyzeHacimTarama(candles, options = {}) {
 }
 
 /**
+ * Hacim Patlaması (Hacim Patlaması.txt): güncel hacim / 20 periyot hacim
+ * ortalaması (SMA) >= 2.5 ise patlama sayılır. Kapanış >= açılış ise
+ * "ALIM PATLAMA", değilse "SATIŞ PATLAMA" olur; altında kalanlar "Normal"dir.
+ * Tüm hisseleri oranıyla birlikte döndürür (filtrelemez).
+ */
+export function analyzeHacimPatlamasi(candles, options = {}) {
+  const opts = {
+    volLen: 20,
+    mult: 2.5,
+    useEma: false,
+    rsiLen: 14,
+    ...options,
+  };
+  if (!Array.isArray(candles) || candles.length < opts.volLen + 5) return null;
+  const lastIdx = candles.length - 1;
+  const last = candles[lastIdx];
+  const prev = candles[lastIdx - 1] || last;
+  if (!last || !Number.isFinite(last.close) || last.close <= 0) return null;
+
+  const volumes = candles.map((c) => c.volume || 0);
+  const volAvgArr = opts.useEma ? calculateEMA(volumes, opts.volLen) : calculateSMA(volumes, opts.volLen);
+  const volAvg = volAvgArr[lastIdx];
+  const lastVol = volumes[lastIdx];
+  const relVol = volAvg !== null && volAvg > 0 && lastVol > 0 ? lastVol / volAvg : 0;
+  const isSpike = relVol >= opts.mult;
+  const bullish = last.close >= last.open;
+
+  const tlVols = candles.map((c) => c.close * (c.volume || 0));
+  const tlSma = calculateSMA(tlVols, opts.volLen);
+  const lastTl = tlVols[lastIdx];
+  const avgTl = tlSma[lastIdx];
+
+  const closes = candles.map((c) => c.close);
+  const rsi = calculateRSI(closes, opts.rsiLen)[lastIdx];
+  const decimals = last.close < 10 ? 4 : 2;
+  const status = isSpike ? (bullish ? 'ALIM PATLAMA' : 'SATIŞ PATLAMA') : 'Normal';
+
+  return {
+    price: round(last.close, decimals),
+    changePct: round(prev.close > 0 ? ((last.close - prev.close) / prev.close) * 100 : 0, 2),
+    volRatio: round(relVol, 2),
+    tlVol: Math.round(lastTl),
+    tlAvg: Math.round(avgTl || 0),
+    rsi: rsi !== null && rsi !== undefined ? round(rsi, 1) : null,
+    spike: isSpike,
+    bullish,
+    status,
+    superTrendUp: last.close >= last.open,
+  };
+}
+
+/**
  * Dip Tarama (dip_tarama.txt): SuperTrend son 5 bar içinde aşağıdan yukarıya döndü
  * + hacim oranı >= 0.8 + fiyat VWMA 20 üstünde koşulunu sağlayan hisseyi döndürür.
  */

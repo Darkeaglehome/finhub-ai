@@ -776,7 +776,8 @@ async function handleApi(request, url) {
   if ((p === '/api/tarama/hacim' || p === '/api/tarama/dip') && method === 'GET') {
     const kind = p.endsWith('/hacim') ? 'hacim' : 'dip';
     const rawGroup = String(url.searchParams.get('group') || 'all');
-    const idx = /^([1-9]|1[0-6])$/.test(rawGroup) ? Number(rawGroup) - 1 : -1;
+    // Hacim Patlaması her zaman tüm BIST hisselerini tarar.
+    const idx = kind !== 'hacim' && /^([1-9]|1[0-6])$/.test(rawGroup) ? Number(rawGroup) - 1 : -1;
     const codes = idx >= 0 && idx < BIST_GROUPS.length ? BIST_GROUPS[idx] : BIST_GROUPS.flat();
     const group = idx >= 0 ? String(idx + 1) : 'all';
     let nameByCode = new Map();
@@ -800,6 +801,7 @@ async function handleApi(request, url) {
     const cached = emaProScanCache.get(cacheKey);
     const force = url.searchParams.get('refresh') === '1';
     if (!force && cached && Date.now() - cached.ts < 180_000) return json(cached.payload);
+    // Hacim Patlaması tüm BIST'i döndürür; ALIM / SATIŞ patlamaları arayüzde filtrelenir.
     const rows = await scanTaramaPool(items, fetchYahooCandles, kind);
     const payload = {
       scan: kind,

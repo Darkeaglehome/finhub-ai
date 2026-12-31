@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Flame,
   TrendingUp,
+  TrendingDown,
   RefreshCw,
   ChevronDown,
   Search,
@@ -13,32 +14,41 @@ import { runChunkedScan } from '../scanChunks';
 
 function sortBistRows(rows: BistTaramaRow[]) {
   return [...rows].sort((a, b) => {
+    if (!!b.spike !== !!a.spike) return b.spike ? 1 : -1;
     if (b.volRatio !== a.volRatio) return b.volRatio - a.volRatio;
     return (b.tlVol || 0) - (a.tlVol || 0);
   });
 }
 
 interface BistTaramaViewProps {
-  kind: 'hacim' | 'dip';
+  kind: 'alim' | 'satis' | 'dip';
   activeSymbol: string;
   onSelect: (symbol: string) => void;
 }
 
-// Hacim_tarama.txt / dip_tarama.txt içindeki 16 grup (40 hisse, son grup 29)
+// dip_tarama.txt içindeki 16 grup (40 hisse, son grup 29). Hacim Patlaması tüm BIST'i tarar.
 const GROUP_SIZES = [40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 29];
-const GROUP_OPTIONS: { key: string; label: string }[] = [
+const DIP_GROUP_OPTIONS: { key: string; label: string }[] = [
   { key: 'all', label: `Tüm Gruplar (${GROUP_SIZES.reduce((a, b) => a + b, 0)} hisse)` },
   ...GROUP_SIZES.map((n, i) => ({ key: String(i + 1), label: `Grup ${i + 1} (${n} hisse)` })),
 ];
 
 const SCAN_META = {
-  hacim: {
-    title: 'Hacim Taraması',
-    desc: 'SuperTrend yükseliş + TL hacim / 20 günlük ortalama ≥ 1.0 (Hacim_tarama.txt)',
-    icon: Flame,
-    accentText: 'text-orange-300',
-    accentBg: 'from-orange-500 to-amber-400',
-    tile: 'border-orange-500/40',
+  alim: {
+    title: 'Alım Patlaması',
+    desc: 'Hacim / 20 günlük ortalama ≥ 2.5x + yeşil mum (kapanış ≥ açılış) · Tüm BIST',
+    icon: TrendingUp,
+    accentText: 'text-[#26a69a]',
+    accentBg: 'from-[#26a69a] to-teal-500',
+    tile: 'border-[#26a69a]/40',
+  },
+  satis: {
+    title: 'Satış Patlaması',
+    desc: 'Hacim / 20 günlük ortalama ≥ 2.5x + kırmızı mum (kapanış < açılış) · Tüm BIST',
+    icon: TrendingDown,
+    accentText: 'text-[#ef5350]',
+    accentBg: 'from-[#ef5350] to-rose-500',
+    tile: 'border-[#ef5350]/40',
   },
   dip: {
     title: 'Dip Taraması',
@@ -68,6 +78,9 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
   const [warning, setWarning] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [query, setQuery] = useState('');
+  const [sigFilter, setSigFilter] = useState<'ALIM' | 'SATIS' | 'TUMU'>(
+    kind === 'satis' ? 'SATIS' : 'ALIM'
+  );
 
   const fetchScan = useCallback(
     async (g: string, force = false) => {
@@ -76,10 +89,11 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
       setWarning(null);
       setProgress(null);
       try {
+        const isDip = kind === 'dip';
         const res = await runChunkedScan<BistTaramaRow>({
-          url: `/api/tarama/${kind}`,
-          param: 'group',
-          value: g,
+          url: isDip ? '/api/tarama/dip' : '/api/tarama/hacim',
+          param: isDip ? 'group' : 'mode',
+          value: isDip ? g : kind,
           refresh: force,
           sort: sortBistRows,
           onProgress: ({ done, total }) => setProgress({ done, total }),
@@ -111,15 +125,52 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
   }, [group, fetchScan]);
 
   const rows = data?.rows ?? [];
+  const counts = useMemo(() => {
+    let alim = 0;
+    let satis = 0;
+    for (const r of rows) {
+      if (r.spike && r.bullish) alim += 1;
+      else if (r.spike && !r.bullish) satis += 1;
+    }
+    return { alim, satis, patlama: alim + satis, tumu: rows.length };
+  }, [rows]);
   const filtered = useMemo(() => {
     const q = query.trim().toUpperCase();
-    if (!q) return rows;
-    return rows.filter(
-      (r) => r.symbol.toUpperCase().includes(q) || (r.name || '').toUpperCase().includes(q)
-    );
-  }, [rows, query]);
+    return rows.filter((r) => {
+      if (kind !== 'dip') {
+        if (sigFilter === 'ALIM' && !(r.spike && r.bullish)) return false;
+        if (sigFilter === 'SATIS' && !(r.spike && !r.bullish)) return false;
+      }
+      if (!q) return true;
+      return r.symbol.toUpperCase().includes(q) || (r.name || '').toUpperCase().includes(q);
+    });
+  }, [rows, query, kind, sigFilter]);
+  const tabs: { key: 'ALIM' | 'SATIS' | 'TUMU'; label: string; count: number; className: string }[] = [
+    {
+      key: 'ALIM',
+      label: 'ALIM PATLAMA',
+      count: counts.alim,
+      className: 'bg-[#26a69a]/20 text-[#26a69a] border-[#26a69a]/50',
+    },
+    {
+      key: 'SATIS',
+      label: 'SATIŞ PATLAMA',
+      count: counts.satis,
+      className: 'bg-[#ef5350]/20 text-[#ef5350] border-[#ef5350]/50',
+    },
+    {
+      key: 'TUMU',
+      label: 'TÜMÜ',
+      count: counts.tumu,
+      className: 'bg-slate-500/20 text-slate-200 border-slate-400/50',
+    },
+  ];
+  const shownCount = kind === 'dip' ? rows.length : filtered.length;
 
-  const activeGroupLabel = GROUP_OPTIONS.find((g) => g.key === group)?.label ?? group;
+  const activeGroupLabel =
+    kind === 'dip'
+      ? DIP_GROUP_OPTIONS.find((g) => g.key === group)?.label ?? group
+      : 'Tüm BIST';
 
   return (
     <section className="h-full flex flex-col bg-[#131722] border border-[#2a2e39] rounded-lg overflow-hidden">
@@ -139,21 +190,23 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            <div className="relative">
-              <select
-                aria-label="Tarama grubu"
-                value={group}
-                onChange={(e) => setGroup(e.target.value)}
-                className={`appearance-none bg-[#131722] border border-[#2a2e39] rounded pl-2.5 pr-8 py-1.5 text-[11px] font-semibold ${meta.accentText} focus:outline-none focus:border-[#2962ff] cursor-pointer`}
-              >
-                {GROUP_OPTIONS.map((g) => (
-                  <option key={g.key} value={g.key} className="bg-[#131722] text-white font-normal">
-                    {g.label}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
+            {kind === 'dip' && (
+              <div className="relative">
+                <select
+                  aria-label="Tarama grubu"
+                  value={group}
+                  onChange={(e) => setGroup(e.target.value)}
+                  className={`appearance-none bg-[#131722] border border-[#2a2e39] rounded pl-2.5 pr-8 py-1.5 text-[11px] font-semibold ${meta.accentText} focus:outline-none focus:border-[#2962ff] cursor-pointer`}
+                >
+                  {DIP_GROUP_OPTIONS.map((g) => (
+                    <option key={g.key} value={g.key} className="bg-[#131722] text-white font-normal">
+                      {g.label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+            )}
             <button
               onClick={() => fetchScan(group, true)}
               disabled={loading}
@@ -168,7 +221,8 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
 
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-400">
           <span>
-            Grup: <span className="text-slate-200 font-semibold">{activeGroupLabel}</span>
+            {kind === 'dip' ? 'Grup: ' : 'Kapsam: '}{' '}
+            <span className="text-slate-200 font-semibold">{activeGroupLabel}</span>
           </span>
           <span>
             Taranan:{' '}
@@ -180,7 +234,7 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
           </span>
           {warning && <span className="text-amber-400">{warning}</span>}
           <span>
-            Bulunan: <span className="text-slate-200 font-mono">{data?.found ?? '-'}</span>
+            Bulunan: <span className="text-slate-200 font-mono">{data ? shownCount : '-'}</span>
           </span>
           {data?.updatedAt && (
             <span>
@@ -195,7 +249,26 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
           </span>
         </div>
 
-        <div className="mt-2 relative max-w-xs">
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {kind !== 'dip' && (
+            <div className="flex items-center gap-1 flex-wrap">
+              {tabs.map((t) => (
+                <button
+                  key={t.key}
+                  onClick={() => setSigFilter(t.key)}
+                  className={`px-2 py-1 rounded text-[10px] font-semibold border transition cursor-pointer ${
+                    sigFilter === t.key
+                      ? t.className
+                      : 'border-transparent text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {t.label}
+                  <span className="ml-1 font-mono opacity-80">{t.count}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="mt-2 relative max-w-xs">
           <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
           <input
             value={query}
@@ -212,6 +285,7 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
               <X className="w-3 h-3" />
             </button>
           )}
+          </div>
         </div>
       </div>
 
@@ -268,7 +342,7 @@ function BistTaramaRowView({
   onClick,
 }: {
   row: BistTaramaRow;
-  kind: 'hacim' | 'dip';
+  kind: 'alim' | 'satis' | 'dip';
   active: boolean;
   onClick: () => void;
 }) {
@@ -291,6 +365,19 @@ function BistTaramaRowView({
           <span className="text-[8px] font-bold px-1.5 py-0.5 rounded bg-red-500/20 text-red-300">
             BIST
           </span>
+          {kind !== 'dip' && (
+            <span
+              className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${
+                !r.spike
+                  ? 'bg-slate-600/25 text-slate-300 border-[#2a2e39]'
+                  : r.bullish
+                    ? 'bg-[#26a69a]/20 text-[#26a69a] border-[#26a69a]/50'
+                    : 'bg-[#ef5350]/20 text-[#ef5350] border-[#ef5350]/50'
+              }`}
+            >
+              {r.spike ? (r.bullish ? 'ALIM PATLAMA' : 'SATIŞ PATLAMA') : 'Normal'}
+            </span>
+          )}
           <span className="text-[10px] text-slate-400 truncate">{r.name}</span>
         </div>
         <div className="text-right shrink-0 font-mono tabular-nums">
@@ -320,10 +407,17 @@ function BistTaramaRowView({
             {rsi !== null && rsi !== undefined ? rsi.toFixed(1) : '-'}
           </div>
         </div>
-        <div className="bg-[#0f131d] rounded px-1.5 py-1 border border-[#2a2e39]">
-          <div className="text-[8px] font-sans text-slate-500">SuperTrend</div>
-          <div className="text-[#26a69a] font-semibold">YÜKSELİŞ</div>
-        </div>
+        {kind !== 'dip' ? (
+          <div className="bg-[#0f131d] rounded px-1.5 py-1 border border-[#2a2e39]">
+            <div className="text-[8px] font-sans text-slate-500">20g Ort. Hacim</div>
+            <div className="text-slate-200 font-semibold">{fmtVol(r.tlAvg)}</div>
+          </div>
+        ) : (
+          <div className="bg-[#0f131d] rounded px-1.5 py-1 border border-[#2a2e39]">
+            <div className="text-[8px] font-sans text-slate-500">SuperTrend</div>
+            <div className="text-[#26a69a] font-semibold">YÜKSELİŞ</div>
+          </div>
+        )}
         {kind === 'dip' ? (
           <div className="bg-[#0f131d] rounded px-1.5 py-1 border border-[#2a2e39]">
             <div className="text-[8px] font-sans text-slate-500">Dipten Dönüş</div>

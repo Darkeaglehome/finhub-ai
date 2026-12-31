@@ -376,10 +376,13 @@ export interface BistTaramaRow {
   dipBarsAgo?: number;
   vwma?: number | null;
   superTrendUp: boolean;
+  spike?: boolean;
+  bullish?: boolean;
+  status?: string;
 }
 
 export interface BistTaramaResponse {
-  scan: 'hacim' | 'dip';
+  scan: 'alim' | 'satis' | 'hacim' | 'dip';
   group: string;
   interval: string;
   scanned: number;

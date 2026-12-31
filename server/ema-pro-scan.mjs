@@ -2,16 +2,16 @@
  * Tarama havuzu: sembolleri Yahoo günlük mumlarıyla tarar.
  * Tatrama.txt dosyalarındaki kurallara göre üç tarama destekler:
  *  - ema   : EMA Pro v2 (tatrama.txt)
- *  - hacim : Hacim Tarama (Hacim_tarama.txt)
+ *  - hacim : Hacim Patlaması (Hacim Patlaması.txt)
  *  - dip   : Dip Tarama (dip_tarama.txt)
  */
-import { analyzeEmaProV2, analyzeHacimTarama, analyzeDipTarama } from './indicators.mjs';
+import { analyzeEmaProV2, analyzeHacimPatlamasi, analyzeDipTarama } from './indicators.mjs';
 
 const SCAN_LOOKBACK_DAYS = 300;
 
 const ANALYZERS = {
   ema: analyzeEmaProV2,
-  hacim: analyzeHacimTarama,
+  hacim: analyzeHacimPatlamasi,
   dip: analyzeDipTarama,
 };
 

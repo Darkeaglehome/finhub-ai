@@ -1,0 +1,52 @@
+//@version=6
+indicator("Hacim Patlamasý Taramasý", overlay=false)
+
+// Ayarlar
+volLen   = input.int(20, "Hacim Ortalamasý Periyodu", minval=1)
+mult     = input.float(2.5, "Patlama Çarpaný (x)", minval=1.0, step=0.1)
+useEma   = input.bool(false, "SMA yerine EMA kullan")
+
+// Mevcut grafik hesaplamasý
+volAvg   = useEma ? ta.ema(volume, volLen) : ta.sma(volume, volLen)
+relVol   = volAvg > 0 ? volume / volAvg : 0.0
+isSpike  = relVol >= mult
+
+// Bar renklendirme (opsiyonel tablo altý görünüm)
+barColor = not isSpike ? color.new(color.gray, 55) :
+           close >= open ? color.new(color.teal, 0) : color.new(color.red, 0)
+
+plot(relVol, title="Göreceli Hacim (x)", style=plot.style_columns, color=barColor)
+hline(mult, "Eþik", color=color.orange, linestyle=hline.style_dashed)
+
+// Alarm koþulu
+alertcondition(isSpike, title="Hacim Patlamasý", message="{{ticker}} hacim patlamasý! Oran: {{plot_0}}x")
+
+// Çoklu sembol tarama tablosu
+sym1 = input.symbol("BIST:THYAO", "Sembol 1")
+sym2 = input.symbol("BIST:AKBNK", "Sembol 2")
+sym3 = input.symbol("BIST:EREGL", "Sembol 3")
+sym4 = input.symbol("BIST:ASELS", "Sembol 4")
+
+f_spike(string sym) =>
+    [v, c, o] = request.security(sym, timeframe.period, [volume, close, open], lookahead=barmerge.lookahead_off)
+    avg = useEma ? ta.ema(v, volLen) : ta.sma(v, volLen)
+    ratio = avg > 0 ? v / avg : 0.0
+    [ratio, ratio >= mult, c >= o]
+
+var table tbl = table.new(position.top_right, 3, 5, border_width=1)
+
+if barstate.islast
+    table.cell(tbl, 0, 0, "Sembol", bgcolor=color.new(color.black, 20), text_color=color.white)
+    table.cell(tbl, 1, 0, "Oran",   bgcolor=color.new(color.black, 20), text_color=color.white)
+    table.cell(tbl, 2, 0, "Durum",  bgcolor=color.new(color.black, 20), text_color=color.white)
+
+    syms = array.from(sym1, sym2, sym3, sym4)
+    for i = 0 to array.size(syms) - 1
+        s = array.get(syms, i)
+        [ratio, spike, bullish] = f_spike(s)
+        row = i + 1
+        statusTxt = spike ? (bullish ? "ALIM PATLAMA" : "SATIÞ PATLAMA") : "Normal"
+        statusCol = spike ? (bullish ? color.teal : color.red) : color.gray
+        table.cell(tbl, 0, row, s, text_color=color.white, bgcolor=color.new(color.black, 65))
+        table.cell(tbl, 1, row, str.tostring(ratio, "#.##") + "x", text_color=color.white, bgcolor=color.new(color.black, 65))
+        table.cell(tbl, 2, row, statusTxt, text_color=color.white, bgcolor=color.new(statusCol, 25))

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Radar, Flame, TrendingUp, ArrowLeft, ChevronRight } from 'lucide-react';
+import { Radar, Flame, TrendingUp, TrendingDown, ArrowLeft, ChevronRight } from 'lucide-react';
 import EmaProScanView from './EmaProScanView';
 import BistTaramaView from './BistTaramaView';
 
@@ -8,7 +8,7 @@ interface TaramaPanelProps {
   onSelect: (symbol: string) => void;
 }
 
-type ScanKey = 'ema' | 'hacim' | 'dip';
+type ScanKey = 'ema' | 'alim' | 'satis' | 'dip';
 
 const SCANS: {
   key: ScanKey;
@@ -33,15 +33,26 @@ const SCANS: {
     tabActive: 'bg-[#2962ff]/20 text-[#60a5fa] border-[#2962ff]/50',
   },
   {
-    key: 'hacim',
-    name: 'Hacim Taraması',
-    short: 'Hacim Taraması',
-    desc: 'SuperTrend yükseliş + TL hacim / 20 günlük ortalama TL hacim ≥ 1.0. 16 grup BIST hissesi.',
-    source: 'Hacim_tarama.txt',
-    badge: 'bg-orange-500/20 text-orange-300 border border-orange-500/40',
-    iconBg: 'from-orange-500 to-amber-400',
-    icon: Flame,
-    tabActive: 'bg-orange-500/20 text-orange-300 border-orange-500/50',
+    key: 'alim',
+    name: 'Alım Patlaması',
+    short: 'Alım Patlaması',
+    desc: 'Hacim / 20 günlük ortalama ≥ 2.5x ve yeşil mum (kapanış ≥ açılış). Tüm BIST taranır.',
+    source: 'Hacim Patlaması.txt',
+    badge: 'bg-teal-500/20 text-teal-300 border border-teal-500/40',
+    iconBg: 'from-[#26a69a] to-teal-500',
+    icon: TrendingUp,
+    tabActive: 'bg-[#26a69a]/20 text-[#26a69a] border-[#26a69a]/50',
+  },
+  {
+    key: 'satis',
+    name: 'Satış Patlaması',
+    short: 'Satış Patlaması',
+    desc: 'Hacim / 20 günlük ortalama ≥ 2.5x ve kırmızı mum (kapanış < açılış). Tüm BIST taranır.',
+    source: 'Hacim Patlaması.txt',
+    badge: 'bg-red-500/20 text-red-300 border border-red-500/40',
+    iconBg: 'from-[#ef5350] to-rose-500',
+    icon: TrendingDown,
+    tabActive: 'bg-[#ef5350]/20 text-[#ef5350] border-[#ef5350]/50',
   },
   {
     key: 'dip',
@@ -139,7 +150,7 @@ export default function TaramaPanel({ activeSymbol, onSelect }: TaramaPanelProps
 
       <div className="flex-1 min-h-0 overflow-hidden">
         {scan === 'ema' && <EmaProScanView activeSymbol={activeSymbol} onSelect={onSelect} />}
-        {(scan === 'hacim' || scan === 'dip') && (
+        {(scan === 'alim' || scan === 'satis' || scan === 'dip') && (
           <BistTaramaView key={scan} kind={scan} activeSymbol={activeSymbol} onSelect={onSelect} />
         )}
       </div>
