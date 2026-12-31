@@ -41,13 +41,6 @@ const MARKETS: { key: string; label: string }[] = [
   { key: 'custom', label: 'Listem' },
 ];
 
-// dip_tarama.txt içindeki 16 grup (40 hisse, son grup 29). Hacim Patlaması tüm BIST'i tarar.
-const GROUP_SIZES = [40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 29];
-const DIP_GROUP_OPTIONS: { key: string; label: string }[] = [
-  { key: 'all', label: `Tüm Gruplar (${GROUP_SIZES.reduce((a, b) => a + b, 0)} hisse)` },
-  ...GROUP_SIZES.map((n, i) => ({ key: String(i + 1), label: `Grup ${i + 1} (${n} hisse)` })),
-];
-
 const SCAN_META = {
   hacim: {
     title: 'Hacim Patlaması',
@@ -78,7 +71,6 @@ function fmtVol(v?: number) {
 export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTaramaViewProps) {
   const meta = SCAN_META[kind];
   const Icon = meta.icon;
-  const [group, setGroup] = useState('all');
   const [market, setMarket] = useState('all');
   const [data, setData] = useState<BistTaramaResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -89,7 +81,7 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
   const [sigFilter, setSigFilter] = useState<'PATLAMA' | 'ALIM' | 'SATIS' | 'TUMU'>('PATLAMA');
 
   const fetchScan = useCallback(
-    async (g: string, m: string, force = false) => {
+    async (m: string, force = false) => {
       setLoading(true);
       setError(null);
       setWarning(null);
@@ -98,8 +90,8 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
         const isDip = kind === 'dip';
         const res = await runChunkedScan<BistTaramaRow>({
           url: isDip ? '/api/tarama/dip' : '/api/tarama/hacim',
-          param: 'group',
-          value: m === 'bist' ? g : 'all',
+          param: 'market',
+          value: m,
           extraParams: { market: m },
           refresh: force,
           sort: sortBistRows,
@@ -107,7 +99,7 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
         });
         setData({
           scan: kind,
-          group: g,
+          group: 'all',
           interval: '1d',
           scanned: res.scanned,
           found: res.rows.length,
@@ -128,8 +120,8 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
 
   useEffect(() => {
     setData(null);
-    fetchScan(group, market, false);
-  }, [group, market, fetchScan]);
+    fetchScan(market, false);
+  }, [market, fetchScan]);
 
   const rows = data?.rows ?? [];
   const counts = useMemo(() => {
@@ -192,10 +184,6 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
   const shownCount = kind === 'dip' ? rows.length : filtered.length;
 
   const activeMarketLabel = MARKETS.find((m) => m.key === market)?.label ?? market;
-  const activeGroupLabel =
-    kind === 'dip' && market === 'bist'
-      ? DIP_GROUP_OPTIONS.find((g) => g.key === group)?.label ?? group
-      : activeMarketLabel;
 
   return (
     <section className="h-full flex flex-col bg-[#131722] border border-[#2a2e39] rounded-lg overflow-hidden">
@@ -230,25 +218,8 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
               </select>
               <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
-            {kind === 'dip' && market === 'bist' && (
-              <div className="relative">
-                <select
-                  aria-label="Tarama grubu"
-                  value={group}
-                  onChange={(e) => setGroup(e.target.value)}
-                  className={`appearance-none bg-[#131722] border border-[#2a2e39] rounded pl-2.5 pr-8 py-1.5 text-[11px] font-semibold ${meta.accentText} focus:outline-none focus:border-[#2962ff] cursor-pointer`}
-                >
-                  {DIP_GROUP_OPTIONS.map((g) => (
-                    <option key={g.key} value={g.key} className="bg-[#131722] text-white font-normal">
-                      {g.label}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              </div>
-            )}
             <button
-              onClick={() => fetchScan(group, market, true)}
+              onClick={() => fetchScan(market, true)}
               disabled={loading}
               title="Taramayı yenile"
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#1e222d] hover:bg-[#2a2e39] border border-[#2a2e39] text-[11px] font-medium text-white transition cursor-pointer disabled:opacity-60"
@@ -263,11 +234,6 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
           <span>
             Piyasa: <span className="text-slate-200 font-semibold">{activeMarketLabel}</span>
           </span>
-          {kind === 'dip' && market === 'bist' && (
-            <span>
-              Grup: <span className="text-slate-200 font-semibold">{activeGroupLabel}</span>
-            </span>
-          )}
           <span>
             Taranan:{' '}
             <span className="text-slate-200 font-mono">
@@ -339,7 +305,7 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
           <div className="p-4 space-y-2.5">
             <div className="text-[11px] text-slate-300/90 flex items-center gap-1.5">
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              {activeGroupLabel} taranıyor...{progress ? ` (${progress.done} / ${progress.total})` : ''}
+              {activeMarketLabel} taranıyor...{progress ? ` (${progress.done} / ${progress.total})` : ''}
             </div>
             {Array.from({ length: 8 }).map((_, i) => (
               <div key={i} className="h-16 rounded bg-[#1e222d] animate-pulse" />
@@ -350,7 +316,7 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
             {error}
             <div className="mt-2">
               <button
-                onClick={() => fetchScan(group, market, true)}
+                onClick={() => fetchScan(market, true)}
                 className="px-3 py-1.5 rounded bg-[#2962ff] text-white text-xs font-semibold cursor-pointer"
               >
                 Tekrar Dene
