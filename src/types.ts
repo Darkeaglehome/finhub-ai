@@ -217,6 +217,17 @@ export interface AnalysisData {
     supertrendUp: LinePoint[];
     supertrendDown: LinePoint[];
   };
+  divergenceV4?: {
+    lines: {
+      time1: number;
+      price1: number;
+      time2: number;
+      price2: number;
+      color: string;
+      dashed: boolean;
+    }[];
+    labels: ChartMarker[];
+  };
   markers: ChartMarker[];
   engulfMarkers: ChartMarker[];
   elliottMarkers: ChartMarker[];

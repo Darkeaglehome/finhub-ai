@@ -103,6 +103,7 @@ export default function App() {
   const [showSR, setShowSR] = usePersistedState('as.showSR', true);
   const [showSuperTrend, setShowSuperTrend] = usePersistedState('as.showSuperTrend', true);
   const [showLinReg, setShowLinReg] = usePersistedState('as.showLinReg', true);
+  const [showDivergence, setShowDivergence] = usePersistedState('as.showDivergence', true);
   const [oscillator, setOscillator] = usePersistedState<OscillatorKey>('as.oscillator', 'rsi');
   const [mobileTab, setMobileTab] = useState<'chart' | 'ai' | 'watchlist'>('chart');
   const [view, setView] = useState<'terminal' | 'taramalar'>('terminal');
@@ -256,7 +257,12 @@ export default function App() {
     | 'sr'
     | 'supertrend'
     | 'linreg'
+    | 'divergence'
   ) => {
+    if (key === 'divergence') {
+      setShowDivergence((v) => !v);
+      return;
+    }
     if (key === 'linreg') {
       setShowLinReg((v) => !v);
       return;
@@ -495,6 +501,7 @@ export default function App() {
         <ToggleChip active={showSR} onClick={() => setShowSR((v) => !v)} color="teal" label="Destek / Direnç" />
         <ToggleChip active={showSuperTrend} onClick={() => setShowSuperTrend((v) => !v)} color="emerald" label="SuperTrend" />
         <ToggleChip active={showLinReg} onClick={() => setShowLinReg((v) => !v)} color="blue" label="Lineer Regresyon" />
+        <ToggleChip active={showDivergence} onClick={() => setShowDivergence((v) => !v)} color="amber" label="Divergence V4" />
       </div>
       )}
 
@@ -582,6 +589,7 @@ export default function App() {
                 showSR={showSR}
                 showSuperTrend={showSuperTrend}
                 showLinReg={showLinReg}
+                showDivergence={showDivergence}
                 oscillator={oscillator}
                 onOscillatorChange={setOscillator}
                 onToggleIndicator={toggleIndicator}

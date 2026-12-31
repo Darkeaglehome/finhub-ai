@@ -935,6 +935,242 @@ function toLinePoints(candles, arr, decimals = 2) {
   return pts;
 }
 
+/**
+ * Divergence V4 (LonesomeTheBlue - Divergence for Many Indicators v4).
+ * MACD, MACD Histogram, RSI, Stoch, CCI, Momentum, OBV, VWMACD, CMF ve MFI
+ * üzerinde düzenli (Regular) ve gizli (Hidden) uyumsuzlukları bulur.
+ * Grafikte üst (overlay) olarak çizilecek çizgi ve etiketleri döndürür.
+ */
+export function calculateDivergenceV4(candles) {
+  const empty = { lines: [], labels: [] };
+  const n = candles.length;
+  const prd = 5;
+  const maxpp = 10;
+  const maxbars = 100;
+  if (n < 35) return empty;
+
+  const closes = candles.map((c) => c.close);
+  const highs = candles.map((c) => c.high);
+  const lows = candles.map((c) => c.low);
+  const vols = candles.map((c) => c.volume || 0);
+
+  const rsi = calculateRSI(closes, 14);
+  const macdCalc = calculateMACD(closes, 12, 26, 9);
+  const macd = macdCalc.macdLine;
+  const hist = macdCalc.histogram;
+  const mom = closes.map((c, i) => (i >= 10 ? c - closes[i - 10] : null));
+  const tp = candles.map((c) => (c.high + c.low + c.close) / 3);
+  const cci = new Array(n).fill(null);
+  for (let i = 9; i < n; i++) {
+    let s = 0;
+    for (let j = i - 9; j <= i; j++) s += tp[j];
+    const sma = s / 10;
+    let md = 0;
+    for (let j = i - 9; j <= i; j++) md += Math.abs(tp[j] - sma);
+    md /= 10;
+    cci[i] = md > 0 ? (tp[i] - sma) / (0.015 * md) : 0;
+  }
+  const obv = calculateOBV(candles);
+  const stochRaw = new Array(n).fill(null);
+  for (let i = 13; i < n; i++) {
+    let hh = -Infinity;
+    let ll = Infinity;
+    for (let j = i - 13; j <= i; j++) {
+      if (highs[j] > hh) hh = highs[j];
+      if (lows[j] < ll) ll = lows[j];
+    }
+    stochRaw[i] = hh > ll ? ((closes[i] - ll) / (hh - ll)) * 100 : 50;
+  }
+  const stoch = new Array(n).fill(null);
+  for (let i = 15; i < n; i++) {
+    stoch[i] = (stochRaw[i] + stochRaw[i - 1] + stochRaw[i - 2]) / 3;
+  }
+  const vwma12 = calculateVWMA(candles, 12);
+  const vwma26 = calculateVWMA(candles, 26);
+  const vwmacd = closes.map((_, i) =>
+    vwma12[i] !== null && vwma26[i] !== null ? vwma12[i] - vwma26[i] : null
+  );
+  const cmf = new Array(n).fill(null);
+  {
+    let mfv = 0;
+    let vsum = 0;
+    for (let i = 0; i < n; i++) {
+      const c = candles[i];
+      const rng = c.high - c.low;
+      mfv += rng > 0 ? (((c.close - c.low) - (c.high - c.close)) / rng) * vols[i] : 0;
+      vsum += vols[i];
+      if (i >= 21) {
+        const p = candles[i - 21];
+        const prng = p.high - p.low;
+        mfv -= prng > 0 ? (((p.close - p.low) - (p.high - p.close)) / prng) * vols[i - 21] : 0;
+        vsum -= vols[i - 21];
+      }
+      if (i >= 20 && vsum > 0) cmf[i] = mfv / vsum;
+    }
+  }
+  const mfi = new Array(n).fill(null);
+  {
+    const pos = new Array(n).fill(0);
+    const neg = new Array(n).fill(0);
+    for (let i = 1; i < n; i++) {
+      const f = tp[i] * vols[i];
+      if (tp[i] > tp[i - 1]) pos[i] = f;
+      else if (tp[i] < tp[i - 1]) neg[i] = f;
+    }
+    let ps = 0;
+    let ns = 0;
+    for (let i = 0; i < n; i++) {
+      ps += pos[i];
+      ns += neg[i];
+      if (i >= 14) {
+        ps -= pos[i - 14];
+        ns -= neg[i - 14];
+        mfi[i] = ns === 0 ? 100 : 100 - 100 / (1 + ps / ns);
+      }
+    }
+  }
+
+  const names = ['MACD', 'Hist', 'RSI', 'Stoch', 'CCI', 'MOM', 'OBV', 'VWMACD', 'CMF', 'MFI'];
+  const series = [macd, hist, rsi, stoch, cci, mom, obv, vwmacd, cmf, mfi];
+  const colors = ['#facc15', '#60a5fa', '#22c55e', '#ef5350']; // poz reg, neg reg, poz hidden, neg hidden
+
+  // Pivotlar (kapanış bazlı, sol/sağ 5 bar)
+  const pivH = [];
+  const pivL = [];
+  for (let i = prd; i < n - prd; i++) {
+    let isH = true;
+    let isL = true;
+    for (let j = i - prd; j <= i + prd; j++) {
+      if (j === i) continue;
+      if (closes[j] >= closes[i]) isH = false;
+      if (closes[j] <= closes[i]) isL = false;
+    }
+    if (isH) pivH.push({ bar: i, val: closes[i], confirm: i + prd });
+    if (isL) pivL.push({ bar: i, val: closes[i], confirm: i + prd });
+  }
+
+  const findLen = (b, sp, src, cond, positive, pivots) => {
+    if (src[b] === null || src[sp] === null) return 0;
+    const prsc = closes;
+    let count = 0;
+    for (let p = pivots.length - 1; p >= 0 && count < maxpp; p--) {
+      const pv = pivots[p];
+      if (pv.confirm > b) continue;
+      count++;
+      const len = b - pv.bar;
+      if (len > maxbars) break;
+      if (len <= 5) continue;
+      const pivSrc = src[pv.bar];
+      const ok =
+        positive
+          ? cond === 1
+            ? src[sp] > pivSrc && prsc[sp] < pv.val
+            : src[sp] < pivSrc && prsc[sp] > pv.val
+          : cond === 1
+            ? src[sp] < pivSrc && prsc[sp] > pv.val
+            : src[sp] > pivSrc && prsc[sp] < pv.val;
+      if (!ok) continue;
+      const slope1 = (src[sp] - pivSrc) / (len - sp);
+      const slope2 = (closes[sp] - pv.val) / (len - sp);
+      let vl1 = src[sp] - slope1;
+      let vl2 = closes[sp] - slope2;
+      let arrived = true;
+      for (let idx = sp - 1; idx > b - len + 0; idx--) {
+        const s = src[idx];
+        if (s === null) {
+          arrived = false;
+          break;
+        }
+        if (positive) {
+          if (s < vl1 || closes[idx] < vl2) {
+            arrived = false;
+            break;
+          }
+        } else if (s > vl1 || closes[idx] > vl2) {
+          arrived = false;
+          break;
+        }
+        vl1 -= slope1;
+        vl2 -= slope2;
+      }
+      if (arrived) return len;
+    }
+    return 0;
+  };
+
+  const lines = [];
+  const labels = [];
+  const startB = Math.max(35, n - 220);
+  for (let b = startB; b < n; b++) {
+    const sp = b - 1;
+    const upTrigger = src => src !== null && src[sp] !== null && (src[b] > src[sp] || closes[b] > closes[sp]);
+    const dnTrigger = src => src !== null && src[sp] !== null && (src[b] < src[sp] || closes[b] < closes[sp]);
+    const divs = [];
+    for (let x = 0; x < series.length; x++) {
+      const src = series[x];
+      const d = [0, 0, 0, 0];
+      if (upTrigger(src)) {
+        d[0] = findLen(b, sp, src, 1, true, pivL);
+        d[2] = findLen(b, sp, src, 2, true, pivL);
+      }
+      if (dnTrigger(src)) {
+        d[1] = findLen(b, sp, src, 1, false, pivH);
+        d[3] = findLen(b, sp, src, 2, false, pivH);
+      }
+      divs.push(d);
+    }
+    const total = divs.reduce((acc, d) => acc + d.filter(v => v > 0).length, 0);
+    if (total < 1) continue;
+
+    // Alt taraf (pozitif: 0, 2) ve üst taraf (negatif: 1, 3)
+    for (const side of [0, 1]) {
+      const sideTypes = side === 0 ? [0, 2] : [1, 3];
+      const distances = [];
+      const sideNames = [];
+      let sideCount = 0;
+      let lineColor = colors[sideTypes[0]];
+      let lineType = sideTypes[0];
+      for (let x = 0; x < series.length; x++) {
+        for (const y of sideTypes) {
+          const len = divs[x][y];
+          if (len > 0) {
+            sideCount++;
+            sideNames.push(names[x]);
+            lineColor = colors[y];
+            lineType = y;
+            if (!distances.includes(len)) distances.push(len);
+          }
+        }
+      }
+      if (sideCount === 0) continue;
+      for (const len of distances) {
+        const from = b - len;
+        lines.push({
+          time1: candles[from].time,
+          price1: side === 0 ? lows[from] : highs[from],
+          time2: candles[sp].time,
+          price2: side === 0 ? lows[sp] : highs[sp],
+          color: lineColor,
+          dashed: lineType >= 2,
+        });
+      }
+      const uniqueNames = [...new Set(sideNames)];
+      labels.push({
+        time: candles[b].time,
+        position: side === 0 ? 'belowBar' : 'aboveBar',
+        shape: side === 0 ? 'arrowUp' : 'arrowDown',
+        color: lineColor,
+        text: `Divergence V4: ${uniqueNames.join(', ')} (${sideCount})`,
+      });
+    }
+  }
+
+  return {
+    lines: lines.slice(-150),
+    labels: labels.slice(-25),
+  };
+}
+
 export function runQuantitativeAIAnalysis(symbol, interval, candles) {
   if (!candles || candles.length < 35) {
     throw new Error('Analiz için yeterli mum verisi yok.');
@@ -963,6 +1199,7 @@ export function runQuantitativeAIAnalysis(symbol, interval, candles) {
   const vwapArr = calculateVWAP(candles, 20);
   const cmfArr = calculateChaikinMoneyFlow(candles, 20);
   const obvArr = calculateOBV(candles);
+  const divergenceV4 = calculateDivergenceV4(candles);
   const psarArr = calculateParabolicSAR(candles, 0.02, 0.2);
   const zScoreArr = calculateZScore(closes, 20);
   const vortexCalc = calculateVortex(candles, 14);
@@ -1584,6 +1821,7 @@ export function runQuantitativeAIAnalysis(symbol, interval, candles) {
         )
         .filter(Boolean),
     },
+    divergenceV4,
     markers,
     engulfMarkers,
     elliottMarkers: elliott.markers,

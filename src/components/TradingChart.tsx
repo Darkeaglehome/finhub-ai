@@ -34,6 +34,7 @@ interface TradingChartProps {
   showSR: boolean;
   showSuperTrend: boolean;
   showLinReg: boolean;
+  showDivergence: boolean;
   oscillator: OscillatorKey;
   onOscillatorChange: (v: OscillatorKey) => void;
   onToggleIndicator: (
@@ -50,6 +51,7 @@ interface TradingChartProps {
     | 'sr'
     | 'supertrend'
     | 'linreg'
+    | 'divergence'
   ) => void;
 }
 
@@ -74,6 +76,7 @@ export default function TradingChart({
   showSR,
   showSuperTrend,
   showLinReg,
+  showDivergence,
   oscillator,
   onOscillatorChange,
   onToggleIndicator,
@@ -354,6 +357,7 @@ export default function TradingChart({
       ...(showMarkers ? analysis.markers : []),
       ...(showEngulf ? analysis.engulfMarkers || [] : []),
       ...(showElliott ? analysis.elliottMarkers || [] : []),
+      ...(showDivergence ? (analysis.divergenceV4?.labels || []) : []),
     ].sort((a, b) => a.time - b.time);
     candleSeries.setMarkers(
       allMarkers.map((m) => ({
@@ -492,6 +496,7 @@ export default function TradingChart({
     showSR,
     showSuperTrend,
     showLinReg,
+    showDivergence,
   ]);
 
   // Alt Osilatör Grafiği (RSI, MACD veya Stoch RSI)
@@ -895,6 +900,36 @@ export default function TradingChart({
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [levelsKey]);
+  // Divergence V4 çizgileri: zaman/fiyat -> ekran koordinatı (SVG üst katman)
+  const [divLines, setDivLines] = useState<
+    { x1: number; y1: number; x2: number; y2: number; color: string; dashed: boolean }[]
+  >([]);
+  useEffect(() => {
+    const compute = () => {
+      const chart = mainChartRef.current;
+      const series = candleSeriesRef.current;
+      const data = showDivergence ? analysis.divergenceV4?.lines || [] : [];
+      if (!chart || !series || data.length === 0) {
+        setDivLines((prev) => (prev.length === 0 ? prev : []));
+        return;
+      }
+      const ts = chart.timeScale();
+      const next: { x1: number; y1: number; x2: number; y2: number; color: string; dashed: boolean }[] = [];
+      for (const l of data) {
+        const x1 = ts.timeToCoordinate(l.time1 as UTCTimestamp);
+        const x2 = ts.timeToCoordinate(l.time2 as UTCTimestamp);
+        const y1 = series.priceToCoordinate(l.price1);
+        const y2 = series.priceToCoordinate(l.price2);
+        if (x1 === null || x2 === null || y1 === null || y2 === null) continue;
+        next.push({ x1, y1, x2, y2, color: l.color, dashed: l.dashed });
+      }
+      setDivLines((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    };
+    compute();
+    const timer = window.setInterval(compute, 150);
+    return () => window.clearInterval(timer);
+  }, [analysis.divergenceV4, showDivergence, candles]);
+
   const fmt = (v: number | null | undefined, d = 2) =>
     v === null || v === undefined || !Number.isFinite(v) ? '—' : v.toFixed(d);
 
@@ -983,6 +1018,13 @@ export default function TradingChart({
               Regresyon Kanalı {showLinReg && analysis.linreg && (`${analysis.linreg.trend === 'down' ? '↓' : '↑'}%${Math.abs(analysis.linreg.changePct ?? 0).toFixed(1)}`)}
             </button>
             <button
+              onClick={() => onToggleIndicator('divergence')}
+              title="Divergence V4 göster/gizle"
+              className={`px-1 rounded transition cursor-pointer hover:bg-[#1e222d] ${showDivergence ? 'text-yellow-300' : 'text-slate-500 line-through'}`}
+            >
+              Divergence V4
+            </button>
+            <button
               onClick={() => onToggleIndicator('supertrend')}
               title="SuperTrend göster/gizle"
               className={`px-1 rounded transition cursor-pointer hover:bg-[#1e222d] ${showSuperTrend ? 'text-green-400' : 'text-slate-500 line-through'}`}
@@ -1064,6 +1106,24 @@ export default function TradingChart({
             </div>
           ))}
         </div>
+        {showDivergence && divLines.length > 0 && (
+          <svg className="pointer-events-none absolute inset-0 z-[6] w-full h-full overflow-hidden">
+            {divLines.map((l, i) => (
+              <line
+                key={i}
+                x1={l.x1}
+                y1={l.y1}
+                x2={l.x2}
+                y2={l.y2}
+                stroke={l.color}
+                strokeWidth={l.dashed ? 1 : 2}
+                strokeDasharray={l.dashed ? '4 3' : undefined}
+                strokeLinecap="round"
+                opacity={0.9}
+              />
+            ))}
+          </svg>
+        )}
         <div ref={mainContainerRef} className="w-full h-full" />
       </div>
 
