@@ -16,6 +16,12 @@ let loadingPromise = null;
 async function readCache() {
   const parsed = await readJsonFile(CACHE_FILE);
   if (!parsed?.groups?.xu100?.length) return null;
+  // Eski önbellekte kalabilen DUNYH kaydını temizle.
+  for (const key of Object.keys(parsed.groups)) {
+    if (Array.isArray(parsed.groups[key])) {
+      parsed.groups[key] = parsed.groups[key].filter((it) => it.symbol !== 'DUNYH.IS');
+    }
+  }
   return parsed;
 }
 
@@ -64,8 +70,11 @@ function parseBistCsv(text) {
     if (!byIndex[indexCode]) byIndex[indexCode] = new Set();
     byIndex[indexCode].add(code);
   }
+  // DUNYH verisi hatalı olduğu için tüm listelerden çıkarılır.
+  const EXCLUDED_CODES = new Set(['DUNYH']);
   const toList = (codes, sector) =>
     Array.from(codes || [])
+      .filter((code) => !EXCLUDED_CODES.has(code))
       .sort()
       .map((code) => ({
         symbol: `${code}.IS`,

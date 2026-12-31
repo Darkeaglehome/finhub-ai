@@ -21,7 +21,7 @@ function sortBistRows(rows: BistTaramaRow[]) {
 }
 
 interface BistTaramaViewProps {
-  kind: 'alim' | 'satis' | 'dip';
+  kind: 'hacim' | 'dip';
   activeSymbol: string;
   onSelect: (symbol: string) => void;
 }
@@ -34,21 +34,13 @@ const DIP_GROUP_OPTIONS: { key: string; label: string }[] = [
 ];
 
 const SCAN_META = {
-  alim: {
-    title: 'Alım Patlaması',
-    desc: 'Hacim / 20 günlük ortalama ≥ 2.5x + yeşil mum (kapanış ≥ açılış) · Tüm BIST',
-    icon: TrendingUp,
-    accentText: 'text-[#26a69a]',
-    accentBg: 'from-[#26a69a] to-teal-500',
-    tile: 'border-[#26a69a]/40',
-  },
-  satis: {
-    title: 'Satış Patlaması',
-    desc: 'Hacim / 20 günlük ortalama ≥ 2.5x + kırmızı mum (kapanış < açılış) · Tüm BIST',
-    icon: TrendingDown,
-    accentText: 'text-[#ef5350]',
-    accentBg: 'from-[#ef5350] to-rose-500',
-    tile: 'border-[#ef5350]/40',
+  hacim: {
+    title: 'Hacim Patlaması',
+    desc: 'Hacim / 20 günlük ortalama ≥ 2.5x · Alım Patlaması (yeşil mum) / Satış Patlaması (kırmızı mum) · Tüm BIST',
+    icon: Flame,
+    accentText: 'text-orange-300',
+    accentBg: 'from-orange-500 to-amber-400',
+    tile: 'border-orange-500/40',
   },
   dip: {
     title: 'Dip Taraması',
@@ -78,9 +70,7 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
   const [warning, setWarning] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [query, setQuery] = useState('');
-  const [sigFilter, setSigFilter] = useState<'ALIM' | 'SATIS' | 'TUMU'>(
-    kind === 'satis' ? 'SATIS' : 'ALIM'
-  );
+  const [sigFilter, setSigFilter] = useState<'PATLAMA' | 'ALIM' | 'SATIS' | 'TUMU'>('PATLAMA');
 
   const fetchScan = useCallback(
     async (g: string, force = false) => {
@@ -92,8 +82,8 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
         const isDip = kind === 'dip';
         const res = await runChunkedScan<BistTaramaRow>({
           url: isDip ? '/api/tarama/dip' : '/api/tarama/hacim',
-          param: isDip ? 'group' : 'mode',
-          value: isDip ? g : kind,
+          param: 'group',
+          value: g,
           refresh: force,
           sort: sortBistRows,
           onProgress: ({ done, total }) => setProgress({ done, total }),
@@ -128,16 +118,22 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
   const counts = useMemo(() => {
     let alim = 0;
     let satis = 0;
+    let tumu = 0;
     for (const r of rows) {
+      if (kind === 'hacim' && r.symbol === 'DUNYH.IS') continue;
+      tumu += 1;
       if (r.spike && r.bullish) alim += 1;
       else if (r.spike && !r.bullish) satis += 1;
     }
-    return { alim, satis, patlama: alim + satis, tumu: rows.length };
-  }, [rows]);
+    return { alim, satis, patlama: alim + satis, tumu };
+  }, [rows, kind]);
   const filtered = useMemo(() => {
     const q = query.trim().toUpperCase();
     return rows.filter((r) => {
+      // DUNYH verisi hatalı göründüğü için Hacim Patlaması listesinde gösterilmez.
+      if (kind === 'hacim' && r.symbol === 'DUNYH.IS') return false;
       if (kind !== 'dip') {
+        if (sigFilter === 'PATLAMA' && !r.spike) return false;
         if (sigFilter === 'ALIM' && !(r.spike && r.bullish)) return false;
         if (sigFilter === 'SATIS' && !(r.spike && !r.bullish)) return false;
       }
@@ -145,16 +141,27 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
       return r.symbol.toUpperCase().includes(q) || (r.name || '').toUpperCase().includes(q);
     });
   }, [rows, query, kind, sigFilter]);
-  const tabs: { key: 'ALIM' | 'SATIS' | 'TUMU'; label: string; count: number; className: string }[] = [
+  const tabs: {
+    key: 'PATLAMA' | 'ALIM' | 'SATIS' | 'TUMU';
+    label: string;
+    count: number;
+    className: string;
+  }[] = [
+    {
+      key: 'PATLAMA',
+      label: 'TÜM PATLAMALAR',
+      count: counts.patlama,
+      className: 'bg-orange-500/20 text-orange-300 border-orange-500/50',
+    },
     {
       key: 'ALIM',
-      label: 'ALIM PATLAMA',
+      label: 'ALIM PATLAMASI',
       count: counts.alim,
       className: 'bg-[#26a69a]/20 text-[#26a69a] border-[#26a69a]/50',
     },
     {
       key: 'SATIS',
-      label: 'SATIŞ PATLAMA',
+      label: 'SATIŞ PATLAMASI',
       count: counts.satis,
       className: 'bg-[#ef5350]/20 text-[#ef5350] border-[#ef5350]/50',
     },
@@ -251,15 +258,15 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
 
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {kind !== 'dip' && (
-            <div className="flex items-center gap-1 flex-wrap">
+            <div className="flex flex-col items-stretch gap-1 w-44 shrink-0">
               {tabs.map((t) => (
                 <button
                   key={t.key}
                   onClick={() => setSigFilter(t.key)}
-                  className={`px-2 py-1 rounded text-[10px] font-semibold border transition cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded text-[10px] font-semibold border transition cursor-pointer text-left ${
                     sigFilter === t.key
                       ? t.className
-                      : 'border-transparent text-slate-400 hover:text-slate-200'
+                      : 'border-[#2a2e39] text-slate-400 hover:text-slate-200'
                   }`}
                 >
                   {t.label}
@@ -342,7 +349,7 @@ function BistTaramaRowView({
   onClick,
 }: {
   row: BistTaramaRow;
-  kind: 'alim' | 'satis' | 'dip';
+  kind: 'hacim' | 'dip';
   active: boolean;
   onClick: () => void;
 }) {

@@ -841,7 +841,9 @@ async function getBistTaramaScan(kind, groupRaw, force = false, query = {}) {
   const cached = emaProScanCache.get(cacheKey);
   if (!force && cached && Date.now() - cached.ts < 180_000) return cached.payload;
   // Hacim Patlaması tüm BIST'i döndürür; ALIM / SATIŞ patlamaları arayüzde filtrelenir.
-  const rows = await scanTaramaPool(slice, fetchYahooCandles, kind);
+  const rows = (await scanTaramaPool(slice, fetchYahooCandles, kind)).filter(
+    (r) => !(kind === 'hacim' && r.symbol === 'DUNYH.IS')
+  );
   const payload = {
     scan: kind,
     group,

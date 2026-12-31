@@ -802,7 +802,9 @@ async function handleApi(request, url) {
     const force = url.searchParams.get('refresh') === '1';
     if (!force && cached && Date.now() - cached.ts < 180_000) return json(cached.payload);
     // Hacim Patlaması tüm BIST'i döndürür; ALIM / SATIŞ patlamaları arayüzde filtrelenir.
-    const rows = await scanTaramaPool(items, fetchYahooCandles, kind);
+    const rows = (await scanTaramaPool(items, fetchYahooCandles, kind)).filter(
+      (r) => !(kind === 'hacim' && r.symbol === 'DUNYH.IS')
+    );
     const payload = {
       scan: kind,
       group,
