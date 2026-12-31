@@ -811,41 +811,61 @@ app.get('/api/tarama/ema-pro', async (req, res) => {
   }
 });
 
-// Hacim Patlaması (tüm BIST) ve Dip Taraması (BIST 16 grup)
-async function getBistTaramaPool(groupRaw, forceAll = false) {
-  const raw = String(groupRaw || 'all');
-  const idx = !forceAll && /^([1-9]|1[0-6])$/.test(raw) ? Number(raw) - 1 : -1;
-  const codes = idx >= 0 && idx < BIST_GROUPS.length ? BIST_GROUPS[idx] : BIST_GROUPS.flat();
-  const group = idx >= 0 ? String(idx + 1) : 'all';
-  let nameByCode = new Map();
+// Hacim Patlaması ve Dip Taraması: piyasa seçimi (Tüm Piyasalar, BIST Tümü, BIST 30...) + Dip için BIST 16 grup
+const TARAMA_MARKETS = ['all', 'bist', 'bist30', 'bist100', 'bist500', 'stocks', 'etf', 'global', 'crypto', 'custom'];
+
+async function getBistTaramaPool(groupRaw, useGroup = false, marketRaw = 'bist') {
+  const market = TARAMA_MARKETS.includes(marketRaw) ? marketRaw : 'bist';
+  let bistDir = { groups: {} };
   try {
-    const dir = await getBistDirectory(SYMBOL_GROUPS.bist);
-    nameByCode = new Map((dir.groups.all || []).map((it) => [it.symbol.replace(/\.IS$/, ''), it.name]));
+    bistDir = await getBistDirectory(SYMBOL_GROUPS.bist);
   } catch {
-    // dizin alınamazsa kod adı kullanılır
+    // dizin alınamazsa BIST_GROUPS listesi kullanılır
   }
-  const items = codes.map((code) => ({
-    symbol: `${code}.IS`,
-    name: nameByCode.get(code) || code,
-    market: 'BIST',
-  }));
-  return { group, items };
+  if (market === 'bist') {
+    const raw = String(groupRaw || 'all');
+    const idx = useGroup && /^([1-9]|1[0-6])$/.test(raw) ? Number(raw) - 1 : -1;
+    const codes = idx >= 0 && idx < BIST_GROUPS.length ? BIST_GROUPS[idx] : BIST_GROUPS.flat();
+    const group = idx >= 0 ? String(idx + 1) : 'all';
+    const nameByCode = new Map((bistDir.groups?.all || []).map((it) => [it.symbol.replace(/\.IS$/, ''), it.name]));
+    const items = codes.map((code) => ({
+      symbol: `${code}.IS`,
+      name: nameByCode.get(code) || code,
+      market: 'BIST',
+    }));
+    return { market, group: useGroup ? group : 'all', items };
+  }
+  let pool;
+  if (market === 'all') {
+    const crypto = (await getCryptoDirectory()).map((it) => ({ ...it, market: 'KRİPTO' }));
+    pool = [...(bistDir.groups?.all || []), ...WATCHLIST, ...crypto];
+  } else if (market === 'bist30') pool = bistDir.groups?.xu030 || [];
+  else if (market === 'bist100') pool = bistDir.groups?.xu100 || [];
+  else if (market === 'bist500') pool = bistDir.groups?.xu500 || [];
+  else if (market === 'global') pool = [...SYMBOL_GROUPS.stocks, ...SYMBOL_GROUPS.global];
+  else if (market === 'crypto') pool = (await getCryptoDirectory()).map((it) => ({ ...it, market: 'KRİPTO' }));
+  else if (market === 'custom') pool = await loadCustomWatchlist();
+  else pool = SYMBOL_GROUPS[market] || SYMBOL_GROUPS.stocks;
+  const seen = new Set();
+  const items = pool.filter((it) => (seen.has(it.symbol) ? false : (seen.add(it.symbol), true)));
+  return { market, group: 'all', items };
 }
 
 async function getBistTaramaScan(kind, groupRaw, force = false, query = {}) {
-  // Hacim Patlaması her zaman tüm BIST hisselerini tek seferde tarar.
-  const { group, items } = await getBistTaramaPool(groupRaw, kind === 'hacim');
+  // Hacim Patlaması grup seçmez; tüm BIST'i tek seferde tarar. Dip için grup seçilebilir.
+  const { market, group, items } = await getBistTaramaPool(groupRaw, kind === 'dip', query.market || 'bist');
   const { offset, limit } = parseChunkRange(query, items.length);
   const slice = items.slice(offset, offset + limit);
-  const cacheKey = `${kind}:${group}:${offset}:${limit}`;
+  const cacheKey = `${kind}:${market}:${group}:${offset}:${limit}`;
   const cached = emaProScanCache.get(cacheKey);
   if (!force && cached && Date.now() - cached.ts < 180_000) return cached.payload;
-  // Hacim Patlaması tüm BIST'i döndürür; ALIM / SATIŞ patlamaları arayüzde filtrelenir.
+  // Hacim Patlaması tüm sonuçları döndürür; ALIM / SATIŞ patlamaları arayüzde filtrelenir.
   const rows = (await scanTaramaPool(slice, fetchYahooCandles, kind)).filter(
     (r) => !(kind === 'hacim' && r.symbol === 'DUNYH.IS')
   );
   const payload = {
     scan: kind,
+    market,
     group,
     interval: '1d',
     total: items.length,

@@ -26,6 +26,20 @@ interface BistTaramaViewProps {
   onSelect: (symbol: string) => void;
 }
 
+// EMA Pro taramasındaki piyasa listesinin aynısı.
+const MARKETS: { key: string; label: string }[] = [
+  { key: 'all', label: 'Tüm Piyasalar' },
+  { key: 'bist', label: 'BIST Tümü' },
+  { key: 'bist30', label: 'BIST 30' },
+  { key: 'bist100', label: 'BIST 100' },
+  { key: 'bist500', label: 'BIST 500' },
+  { key: 'stocks', label: 'ABD Hisseleri' },
+  { key: 'etf', label: 'ETF' },
+  { key: 'global', label: 'Global' },
+  { key: 'crypto', label: 'Kripto' },
+  { key: 'custom', label: 'Listem' },
+];
+
 // dip_tarama.txt içindeki 16 grup (40 hisse, son grup 29). Hacim Patlaması tüm BIST'i tarar.
 const GROUP_SIZES = [40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 29];
 const DIP_GROUP_OPTIONS: { key: string; label: string }[] = [
@@ -64,6 +78,7 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
   const meta = SCAN_META[kind];
   const Icon = meta.icon;
   const [group, setGroup] = useState('all');
+  const [market, setMarket] = useState('bist');
   const [data, setData] = useState<BistTaramaResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +88,7 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
   const [sigFilter, setSigFilter] = useState<'PATLAMA' | 'ALIM' | 'SATIS' | 'TUMU'>('PATLAMA');
 
   const fetchScan = useCallback(
-    async (g: string, force = false) => {
+    async (g: string, m: string, force = false) => {
       setLoading(true);
       setError(null);
       setWarning(null);
@@ -83,7 +98,8 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
         const res = await runChunkedScan<BistTaramaRow>({
           url: isDip ? '/api/tarama/dip' : '/api/tarama/hacim',
           param: 'group',
-          value: g,
+          value: m === 'bist' ? g : 'all',
+          extraParams: { market: m },
           refresh: force,
           sort: sortBistRows,
           onProgress: ({ done, total }) => setProgress({ done, total }),
@@ -111,8 +127,8 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
 
   useEffect(() => {
     setData(null);
-    fetchScan(group, false);
-  }, [group, fetchScan]);
+    fetchScan(group, market, false);
+  }, [group, market, fetchScan]);
 
   const rows = data?.rows ?? [];
   const counts = useMemo(() => {
@@ -174,10 +190,11 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
   ];
   const shownCount = kind === 'dip' ? rows.length : filtered.length;
 
+  const activeMarketLabel = MARKETS.find((m) => m.key === market)?.label ?? market;
   const activeGroupLabel =
-    kind === 'dip'
+    kind === 'dip' && market === 'bist'
       ? DIP_GROUP_OPTIONS.find((g) => g.key === group)?.label ?? group
-      : 'Tüm BIST';
+      : activeMarketLabel;
 
   return (
     <section className="h-full flex flex-col bg-[#131722] border border-[#2a2e39] rounded-lg overflow-hidden">
@@ -197,7 +214,22 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            {kind === 'dip' && (
+            <div className="relative">
+              <select
+                aria-label="Tarama piyasası"
+                value={market}
+                onChange={(e) => setMarket(e.target.value)}
+                className={`appearance-none bg-[#131722] border border-[#2a2e39] rounded pl-2.5 pr-8 py-1.5 text-[11px] font-semibold ${meta.accentText} focus:outline-none focus:border-[#2962ff] cursor-pointer`}
+              >
+                {MARKETS.map((m) => (
+                  <option key={m.key} value={m.key} className="bg-[#131722] text-white font-normal">
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+            {kind === 'dip' && market === 'bist' && (
               <div className="relative">
                 <select
                   aria-label="Tarama grubu"
@@ -215,7 +247,7 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
               </div>
             )}
             <button
-              onClick={() => fetchScan(group, true)}
+              onClick={() => fetchScan(group, market, true)}
               disabled={loading}
               title="Taramayı yenile"
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#1e222d] hover:bg-[#2a2e39] border border-[#2a2e39] text-[11px] font-medium text-white transition cursor-pointer disabled:opacity-60"
@@ -228,9 +260,13 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
 
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-400">
           <span>
-            {kind === 'dip' ? 'Grup: ' : 'Kapsam: '}{' '}
-            <span className="text-slate-200 font-semibold">{activeGroupLabel}</span>
+            Piyasa: <span className="text-slate-200 font-semibold">{activeMarketLabel}</span>
           </span>
+          {kind === 'dip' && market === 'bist' && (
+            <span>
+              Grup: <span className="text-slate-200 font-semibold">{activeGroupLabel}</span>
+            </span>
+          )}
           <span>
             Taranan:{' '}
             <span className="text-slate-200 font-mono">
@@ -313,7 +349,7 @@ export default function BistTaramaView({ kind, activeSymbol, onSelect }: BistTar
             {error}
             <div className="mt-2">
               <button
-                onClick={() => fetchScan(group, true)}
+                onClick={() => fetchScan(group, market, true)}
                 className="px-3 py-1.5 rounded bg-[#2962ff] text-white text-xs font-semibold cursor-pointer"
               >
                 Tekrar Dene

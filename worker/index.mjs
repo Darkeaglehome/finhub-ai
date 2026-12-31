@@ -775,44 +775,72 @@ async function handleApi(request, url) {
 
   if ((p === '/api/tarama/hacim' || p === '/api/tarama/dip') && method === 'GET') {
     const kind = p.endsWith('/hacim') ? 'hacim' : 'dip';
+    const TARAMA_MARKETS = ['all', 'bist', 'bist30', 'bist100', 'bist500', 'stocks', 'etf', 'global', 'crypto', 'custom'];
+    const marketRaw = url.searchParams.get('market') || 'bist';
+    const market = TARAMA_MARKETS.includes(marketRaw) ? marketRaw : 'bist';
     const rawGroup = String(url.searchParams.get('group') || 'all');
-    // Hacim Patlaması her zaman tüm BIST hisselerini tarar.
-    const idx = kind !== 'hacim' && /^([1-9]|1[0-6])$/.test(rawGroup) ? Number(rawGroup) - 1 : -1;
-    const codes = idx >= 0 && idx < BIST_GROUPS.length ? BIST_GROUPS[idx] : BIST_GROUPS.flat();
+    // Hacim Patlaması her zaman tüm BIST hisselerini tarar; Dip için grup seçilebilir.
+    const idx = kind === 'dip' && market === 'bist' && /^([1-9]|1[0-6])$/.test(rawGroup) ? Number(rawGroup) - 1 : -1;
     const group = idx >= 0 ? String(idx + 1) : 'all';
-    let nameByCode = new Map();
-    try {
-      const dir = await getBistDirectory(SYMBOL_GROUPS.bist);
-      nameByCode = new Map((dir.groups.all || []).map((it) => [it.symbol.replace(/\.IS$/, ''), it.name]));
-    } catch {
-      // ignore
+    let items = [];
+    if (market === 'bist') {
+      const codes = idx >= 0 && idx < BIST_GROUPS.length ? BIST_GROUPS[idx] : BIST_GROUPS.flat();
+      let nameByCode = new Map();
+      try {
+        const dir = await getBistDirectory(SYMBOL_GROUPS.bist);
+        nameByCode = new Map((dir.groups.all || []).map((it) => [it.symbol.replace(/\.IS$/, ''), it.name]));
+      } catch {
+        // ignore
+      }
+      items = codes.map((code) => ({
+        symbol: `${code}.IS`,
+        name: nameByCode.get(code) || code,
+        market: 'BIST',
+      }));
+    } else {
+      let bistDir = { groups: {} };
+      try {
+        bistDir = await getBistDirectory(SYMBOL_GROUPS.bist);
+      } catch {
+        // ignore
+      }
+      let pool;
+      if (market === 'all') {
+        const crypto = (await getCryptoDirectory()).map((it) => ({ ...it, market: 'KRİPTO' }));
+        pool = [...(bistDir.groups?.all || []), ...WATCHLIST, ...crypto];
+      } else if (market === 'bist30') pool = bistDir.groups?.xu030 || [];
+      else if (market === 'bist100') pool = bistDir.groups?.xu100 || [];
+      else if (market === 'bist500') pool = bistDir.groups?.xu500 || [];
+      else if (market === 'global') pool = [...SYMBOL_GROUPS.stocks, ...SYMBOL_GROUPS.global];
+      else if (market === 'crypto') pool = (await getCryptoDirectory()).map((it) => ({ ...it, market: 'KRİPTO' }));
+      else if (market === 'custom') pool = await loadCustomWatchlist();
+      else pool = SYMBOL_GROUPS[market] || SYMBOL_GROUPS.stocks;
+      const seen = new Set();
+      items = pool.filter((it) => (seen.has(it.symbol) ? false : (seen.add(it.symbol), true)));
     }
-    const allItems = codes.map((code) => ({
-      symbol: `${code}.IS`,
-      name: nameByCode.get(code) || code,
-      market: 'BIST',
-    }));
+    const allItems = items;
     const limitRaw = Number(url.searchParams.get('limit'));
     const offsetRaw = Number(url.searchParams.get('offset'));
     const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.floor(limitRaw), 40) : allItems.length;
     const offset = Number.isFinite(offsetRaw) && offsetRaw > 0 ? Math.floor(offsetRaw) : 0;
-    const items = allItems.slice(offset, offset + limit);
-    const cacheKey = `${kind}:${group}:${offset}:${limit}`;
+    const items2 = allItems.slice(offset, offset + limit);
+    const cacheKey = `${kind}:${market}:${group}:${offset}:${limit}`;
     const cached = emaProScanCache.get(cacheKey);
     const force = url.searchParams.get('refresh') === '1';
     if (!force && cached && Date.now() - cached.ts < 180_000) return json(cached.payload);
-    // Hacim Patlaması tüm BIST'i döndürür; ALIM / SATIŞ patlamaları arayüzde filtrelenir.
-    const rows = (await scanTaramaPool(items, fetchYahooCandles, kind)).filter(
+    // Hacim Patlaması tüm sonuçları döndürür; ALIM / SATIŞ patlamaları arayüzde filtrelenir.
+    const rows = (await scanTaramaPool(items2, fetchYahooCandles, kind)).filter(
       (r) => !(kind === 'hacim' && r.symbol === 'DUNYH.IS')
     );
     const payload = {
       scan: kind,
+      market,
       group,
       interval: '1d',
       total: allItems.length,
       offset,
       limit,
-      scanned: items.length,
+      scanned: items2.length,
       found: rows.length,
       rows: sortByVolRatio(rows),
       updatedAt: new Date().toISOString(),

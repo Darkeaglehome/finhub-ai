@@ -10,6 +10,8 @@ export interface ChunkedScanOptions<T> {
   /** Sorgu parametresi adı: 'group' veya 'market' */
   param: string;
   value: string;
+  /** Ek sorgu parametreleri (ör. market) */
+  extraParams?: Record<string, string>;
   refresh?: boolean;
   /** Yanıttaki liste alanı; varsayılan 'rows' (ör. hacim artışı için 'surges') */
   rowsKey?: string;
@@ -79,6 +81,9 @@ export async function runChunkedScan<T>(o: ChunkedScanOptions<T>): Promise<Chunk
       limit: String(limit),
     });
     if (o.refresh) qs.set('refresh', '1');
+    if (o.extraParams) {
+      for (const [k, v] of Object.entries(o.extraParams)) qs.set(k, v);
+    }
     return `${o.url}?${qs.toString()}`;
   };
 
